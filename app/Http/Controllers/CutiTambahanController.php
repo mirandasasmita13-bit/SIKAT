@@ -21,7 +21,14 @@ class CutiTambahanController extends Controller
     {
         $user = auth()->user();
 
+        // Cek apakah user ini lagi nge-hold nomor (pending)
+        $pendingCuti = CutiTambahan::where('user_id', $user->id)
+            ->where('status', 'pending')
+            ->first();
+
+        // Riwayat cuma nampilin yang udah selesai/batal
         $riwayatCuti = CutiTambahan::where('user_id', $user->id)
+            ->where('status', '!=', 'pending')
             ->latest('tanggal_mulai')
             ->get();
 
@@ -36,7 +43,8 @@ class CutiTambahanController extends Controller
             'riwayatCuti',
             'nomorBerikutnya',
             'daftarSict',
-            'kuota'
+            'kuota',
+            'pendingCuti'
         ));
     }
 
@@ -44,44 +52,33 @@ class CutiTambahanController extends Controller
     {
         $user = auth()->user();
 
+        // Cek kalau udah ada yang pending
+        $adaPending = CutiTambahan::where('user_id', $user->id)->where('status', 'pending')->exists();
+        if ($adaPending) {
+            return back()->withErrors(['msg' => 'Anda masih punya nomor yang belum di-upload suratnya.']);
+        }
+
         $request->validate([
             'tanggal_mulai'   => ['required', 'date'],
             'tanggal_selesai' => ['required', 'date', 'after_or_equal:tanggal_mulai'],
-            'surat'           => ['required', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:5120'],
             'keterangan'      => ['nullable', 'string', 'max:1000'],
         ]);
 
         $tanggalMulai   = Carbon::parse($request->tanggal_mulai);
         $tanggalSelesai = Carbon::parse($request->tanggal_selesai);
 
-        // 1. Hitung hari kerja
         $jumlahHari = $this->hitungHariKerja($tanggalMulai, $tanggalSelesai);
 
         if ($jumlahHari <= 0) {
-            return back()
-                ->withErrors([
-                    'tanggal_mulai' => 'Rentang tanggal cuti tidak memiliki hari kerja (semua weekend/tanggal merah).',
-                ])
-                ->withInput();
+            return back()->withErrors(['tanggal_mulai' => 'Rentang tanggal cuti tidak memiliki hari kerja.'])->withInput();
         }
 
-        // 2. Cek kuota SEBELUM simpan
         $kuota = $this->hitungSisaKuota($user->id);
-
         if ($jumlahHari > $kuota['sisa']) {
-            return back()
-                ->withErrors([
-                    'tanggal_mulai' => "Kuota cuti tambahan tidak cukup. Sisa kuota: {$kuota['sisa']} hari, yang diajukan: {$jumlahHari} hari.",
-                ])
-                ->withInput();
+            return back()->withErrors(['tanggal_mulai' => "Kuota tidak cukup. Sisa: {$kuota['sisa']} hari."])->withInput();
         }
 
-        // 3. Simpan surat
-        $surat     = $request->file('surat')->store('surat-cuti', 'public');
-        $namaSurat = $request->file('surat')->getClientOriginalName();
-
-        // 4. Simpan ke DB
-        DB::transaction(function () use ($user, $request, $jumlahHari, $surat, $namaSurat) {
+        DB::transaction(function () use ($user, $request, $jumlahHari) {
             $nomorSict = $this->generateNomorSict();
 
             CutiTambahan::create([
@@ -91,30 +88,64 @@ class CutiTambahanController extends Controller
                 'tanggal_mulai'     => $request->tanggal_mulai,
                 'tanggal_selesai'   => $request->tanggal_selesai,
                 'jumlah_hari'       => $jumlahHari,
-                'status'            => 'aktif',
-                'surat'             => $surat,
-                'nama_surat'        => $namaSurat,
+                'status'            => 'pending', // KUNCI NOMOR
+                'surat'             => '-',
+                'nama_surat'        => null,
                 'keterangan'        => $request->keterangan,
             ]);
         });
 
-        return back()->with('success', 'Cuti tambahan berhasil disimpan.');
+        return back()->with('success', 'Nomor SICT berhasil di-reserve! Silakan buat surat dan upload di bawah.');
     }
 
-    /**
-     * Pegawai batalkan cuti tambahannya sendiri.
-     * Nomor SICT akan RELEASE (bisa dipakai orang lain).
-     */
+    public function uploadSurat(Request $request, CutiTambahan $cutiTambahan)
+    {
+        // Pastikan ini milik user & statusnya pending
+        if ($cutiTambahan->user_id !== auth()->id() || $cutiTambahan->status !== 'pending') {
+            abort(403);
+        }
+
+        $request->validate([
+            'surat' => ['required', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:5120'],
+        ]);
+
+        $surat = $request->file('surat')->store('surat-cuti', 'public');
+        $namaSurat = $request->file('surat')->getClientOriginalName();
+
+        $cutiTambahan->update([
+            'status'     => 'aktif', // Ubah jadi aktif
+            'surat'      => $surat,
+            'nama_surat' => $namaSurat,
+        ]);
+
+        return back()->with('success', 'Surat berhasil di-upload! Cuti Tambahan Anda sekarang aktif.');
+    }
+
+        public function batalPending(Request $request, CutiTambahan $cutiTambahan)
+    {
+        // Pastikan ini milik user & statusnya masih pending
+        if ($cutiTambahan->user_id !== auth()->id() || $cutiTambahan->status !== 'pending') {
+            abort(403);
+        }
+
+        $cutiTambahan->update([
+            'status'          => 'dibatalkan',
+            'dibatalkan_at'   => now(),
+            'dibatalkan_oleh' => auth()->id(),
+            'alasan_batal'    => 'Dibatalkan oleh pegawai (sebelum TTE)',
+        ]);
+
+        return back()->with('success', 'Reservasi nomor dibatalkan. Silakan ajukan ulang jika diperlukan.');
+    }
+
     public function cancel(Request $request, CutiTambahan $cutiTambahan)
     {
         $user = auth()->user();
 
-        // Pastikan ini milik user yang login
         if ($cutiTambahan->user_id !== $user->id) {
             abort(403, 'Anda tidak berhak membatalkan cuti ini.');
         }
 
-        // Pastikan belum dibatalkan
         if ($cutiTambahan->status === 'dibatalkan') {
             return back()->withErrors(['msg' => 'Cuti ini sudah dibatalkan.']);
         }
@@ -133,72 +164,64 @@ class CutiTambahanController extends Controller
     // ADMIN — MONITORING
     // =========================================================
 
-        public function adminIndex(Request $request)
-            {
-                $query = CutiTambahan::with('user');
+    public function adminIndex(Request $request)
+    {
+        $query = CutiTambahan::with('user');
 
-                // Filter by pegawai
-                if ($request->filled('user_id')) {
-                    $query->where('user_id', $request->user_id);
-                }
+        if ($request->filled('user_id')) {
+            $query->where('user_id', $request->user_id);
+        }
 
-                // Filter by status
-                if ($request->filled('status')) {
-                    $query->where('status', $request->status);
-                }
+        if ($request->filled('status')) {
+            $query->where('status', $request->status);
+        }
 
-                // Search
-                if ($request->filled('search')) {
-                    $search = $request->search;
-                    $query->where(function ($q) use ($search) {
-                        $q->where('nomor_sict', 'like', "%{$search}%")
-                        ->orWhereHas('user', fn($u) => $u->where('name', 'like', "%{$search}%"));
-                    });
-                }
+        if ($request->filled('search')) {
+            $search = $request->search;
+            $query->where(function ($q) use ($search) {
+                $q->where('nomor_sict', 'like', "%{$search}%")
+                  ->orWhereHas('user', fn($u) => $u->where('name', 'like', "%{$search}%"));
+            });
+        }
 
-                $daftarSict = $query
-                    ->orderByRaw('CAST(SUBSTRING(nomor_sict, 6) AS UNSIGNED) ASC')
-                    ->get();
+        $daftarSict = $query
+            ->orderByRaw('CAST(SUBSTRING(nomor_sict, 6) AS UNSIGNED) ASC')
+            ->get();
 
-                $daftarPegawai = User::where('role', 'pegawai')
-                    ->where('status', 'aktif')
-                    ->orderBy('name')
-                    ->get();
+        $daftarPegawai = User::where('role', 'pegawai')
+            ->where('status', 'aktif')
+            ->orderBy('name')
+            ->get();
 
-                // =========================================================
-                // REKAP KUOTA SEMUA PEGAWAI
-                // =========================================================
-                $rekapKuota = $daftarPegawai->map(function ($pegawai) {
-                    $terpakai = CutiTambahan::where('user_id', $pegawai->id)
-                        ->where('status', 'aktif')
-                        ->whereYear('tanggal_mulai', now()->year)
-                        ->sum('jumlah_hari');
+        // REKAP KUOTA (Termasuk pending)
+        $rekapKuota = $daftarPegawai->map(function ($pegawai) {
+            $terpakai = CutiTambahan::where('user_id', $pegawai->id)
+                ->whereIn('status', ['aktif', 'pending']) // ← Pending dipotong
+                ->whereYear('tanggal_mulai', now()->year)
+                ->sum('jumlah_hari');
 
-                    return [
-                        'id'       => $pegawai->id,
-                        'nama'     => $pegawai->name,
-                        'total'    => self::KUOTA_TAHUNAN,
-                        'terpakai' => (int) $terpakai,
-                        'sisa'     => self::KUOTA_TAHUNAN - (int) $terpakai,
-                    ];
-                });
+            return [
+                'id'       => $pegawai->id,
+                'nama'     => $pegawai->name,
+                'total'    => self::KUOTA_TAHUNAN,
+                'terpakai' => (int) $terpakai,
+                'sisa'     => self::KUOTA_TAHUNAN - (int) $terpakai,
+            ];
+        });
 
-                // Statistik
-                $totalAktif      = CutiTambahan::aktif()->count();
-                $totalDibatalkan = CutiTambahan::dibatalkan()->count();
+        // Statistik
+        $totalAktif      = CutiTambahan::aktif()->count();
+        $totalDibatalkan = CutiTambahan::dibatalkan()->count();
 
-                return view('cuti_tambahan.admin_index', compact(
-                    'daftarSict',
-                    'daftarPegawai',
-                    'rekapKuota',
-                    'totalAktif',
-                    'totalDibatalkan'
-                ));
-            }
+        return view('cuti_tambahan.admin_index', compact(
+            'daftarSict',
+            'daftarPegawai',
+            'rekapKuota',
+            'totalAktif',
+            'totalDibatalkan'
+        ));
+    }
 
-    /**
-     * Admin edit SICT (tanggal, keterangan).
-     */
     public function adminUpdate(Request $request, CutiTambahan $cutiTambahan)
     {
         $request->validate([
@@ -213,9 +236,7 @@ class CutiTambahanController extends Controller
         $jumlahHari = $this->hitungHariKerja($tanggalMulai, $tanggalSelesai);
 
         if ($jumlahHari <= 0) {
-            return back()->withErrors([
-                'tanggal_mulai' => 'Rentang tanggal cuti tidak memiliki hari kerja.',
-            ])->withInput();
+            return back()->withErrors(['tanggal_mulai' => 'Rentang tanggal cuti tidak memiliki hari kerja.'])->withInput();
         }
 
         $cutiTambahan->update([
@@ -230,9 +251,6 @@ class CutiTambahanController extends Controller
         return back()->with('success', "SICT {$cutiTambahan->nomor_sict} berhasil diupdate.");
     }
 
-    /**
-     * Admin batalkan SICT.
-     */
     public function adminCancel(Request $request, CutiTambahan $cutiTambahan)
     {
         if ($cutiTambahan->status === 'dibatalkan') {
@@ -293,17 +311,21 @@ class CutiTambahanController extends Controller
         return $jumlah;
     }
 
-    private function generateNomorSict(): string
+        private function generateNomorSict(): string
     {
-        $terakhir = CutiTambahan::orderByRaw('CAST(SUBSTRING(nomor_sict, 6) AS UNSIGNED) DESC')
-            ->value('nomor_sict');
+        // 1. Ambil semua nomor yang statusnya BUKAN dibatalkan (Aktif / Pending)
+        $nomorTerpakai = CutiTambahan::whereIn('status', ['aktif', 'pending'])
+            ->pluck('nomor_sict')
+            ->map(function ($item) {
+                return (int) substr($item, 5); // Ambil angka dari "SICT-25" -> 25
+            })
+            ->toArray();
 
-        if (!$terakhir) {
-            return 'SICT-1';
+        // 2. Cari nomor terkecil mulai dari 1 yang belum dipakai
+        $angka = 1;
+        while (in_array($angka, $nomorTerpakai)) {
+            $angka++;
         }
-
-        $angka = (int) substr($terakhir, 5);
-        $angka++;
 
         return 'SICT-' . $angka;
     }
@@ -311,12 +333,12 @@ class CutiTambahanController extends Controller
     private function hitungSisaKuota($userId): array
     {
         $terpakai = CutiTambahan::where('user_id', $userId)
-            ->where('status', 'aktif')
+            ->whereIn('status', ['aktif', 'pending']) 
             ->whereYear('tanggal_mulai', now()->year)
             ->sum('jumlah_hari');
 
         return [
-            'total'    => self::KUOTA_TAHUNAN,
+            'total'    => self::KUOTA_TAHUNAN ?? 12, // Fix typo if any
             'terpakai' => $terpakai,
             'sisa'     => self::KUOTA_TAHUNAN - $terpakai,
         ];

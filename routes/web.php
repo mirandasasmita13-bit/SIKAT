@@ -113,20 +113,16 @@ Route::middleware('auth')->group(function () {
     })->middleware('auth')->name('admin.toggle-pendaftaran');
 });
 
-
-    // ============================================
     // PEGAWAI ONLY
-    // ============================================
     Route::middleware('role:pegawai')->group(function () {
-
         Route::get('/cuti-tambahan',  [CutiTambahanController::class, 'index'])->name('cuti_tambahan.index');
         Route::post('/cuti-tambahan', [CutiTambahanController::class, 'store'])->name('cuti_tambahan.store');
+        Route::post('/cuti-tambahan/{cutiTambahan}/upload', [CutiTambahanController::class, 'uploadSurat'])->name('cuti_tambahan.upload');
         Route::post('/cuti-tambahan/{cutiTambahan}/cancel', [CutiTambahanController::class, 'cancel'])->name('cuti_tambahan.cancel');
+        Route::post('/cuti-tambahan/{cutiTambahan}/batal-pending', [CutiTambahanController::class, 'batalPending'])->name('cuti_tambahan.batal_pending');
     });
 
-    // ============================================
     // ADMIN ONLY
-    // ============================================
     Route::middleware('role:admin')->group(function () {
 
         // DATA PPNPN
@@ -168,6 +164,10 @@ Route::middleware('auth')->group(function () {
 
         Route::post('/monitoring-cuti-tambahan/{cutiTambahan}/cancel', [CutiTambahanController::class, 'adminCancel'])
             ->name('cuti_tambahan.admin.cancel');
+        // TAMBAH INI
+        Route::post('/cuti-tambahan/{cutiTambahan}/upload', [CutiTambahanController::class, 'uploadSurat'])
+            ->name('cuti_tambahan.upload');
+    });
 
         // APPROVAL CENTER
         Route::get('/pengajuan', [PengajuanController::class, 'index'])->name('pengajuan.index');
@@ -184,9 +184,8 @@ Route::middleware('auth')->group(function () {
 
         // LAPORAN
         Route::get('/laporan', [LaporanController::class, 'index'])->name('laporan');
-});
 
-    Route::middleware(['auth', 'admin'])->prefix('admin/control')->group(function () {
+        Route::middleware(['auth', 'admin'])->prefix('admin/control')->group(function () {
 
         // Halaman utama
         Route::get('/', [AdminController::class, 'index'])
