@@ -17,28 +17,22 @@
         th { font-weight: bold; background: #EDE9FE; color: #4C1D95; }
 
         th.no      { width: 25px; }
-        th.nama    { width: 120px; }
-        th.jabatan { width: 80px; }
-        th.tgl     { width: 28px; }
+        th.nama    { width: 140px; } /* Lebar nama ditambahin */
+        th.jabatan { width: 90px; }
+        th.tgl     { width: 30px; }
         th.ringkas { width: 30px; }
 
-        td.nama, td.jabatan { text-align: left; white-space: nowrap; overflow: hidden; }
-
-        /* 🎨 PALET WARNA */
-        .hadir   { background: #D1FAE5; color: #065F46; font-weight: bold; }
-        .malam   { background: #EDE9FE; color: #6D28D9; font-weight: bold; }
-        .cuti    { background: #FEF3C7; color: #92400E; font-weight: bold; }
-        .cap     { background: #FFEDD5; color: #C2410C; font-weight: bold; }
-        .lupa    { background: #E0F2FE; color: #075985; font-weight: bold; }
-        .sakit   { background: #FFE4E6; color: #9F1239; font-weight: bold; }
-        .pending { background: #FED7AA; color: #9A3412; font-weight: bold; }
-        .libur   { background: #FEE2E2; color: #B91C1C; font-weight: bold; }
-        .kosong  { background: #FFFFFF; color: #94A3B8; }
+        /* Biar nama gak kepotong */
+        td.nama, td.jabatan { 
+            text-align: left; 
+            white-space: normal; 
+            word-wrap: break-word; 
+        }
 
         .weekend-header { background: #FFE4E6; color: #9F1239; }
         .ringkasan { font-weight: bold; background: #F8FAFC; color: #334155; }
 
-        /* Kode & jam dalam cell — 3 baris vertikal */
+        /* Kode & jam dalam cell */
         .kode   { display: block; font-size: 8px; font-weight: bold; line-height: 1.1; }
         .jam-in { display: block; font-size: 6.5px; line-height: 1.1; margin-top: 1px; color: #475569; }
         .jam-out{ display: block; font-size: 6.5px; line-height: 1.1; color: #64748B; }
@@ -91,13 +85,10 @@
                     @foreach ($tanggal as $tgl)
                         @php
                             $tanggalKey = $tgl->format('Y-m-d');
-                            $absensiHariIni = $absensi[$user->id][$tanggalKey] ?? null;
-                            $cutiHariIni    = $cuti[$user->id][$tanggalKey] ?? null;
-                            $lupaHariIni    = $lupaAbsen[$user->id][$tanggalKey] ?? null;
-                            $sakitHariIni   = $suratSakit[$user->id][$tanggalKey] ?? null;
-
-                            $kode = '-'; $class = 'kosong';
-                            $jamMasukText = null; $jamPulangText = null;
+                            $absensiHariIniArr = $absensi[$user->id][$tanggalKey] ?? [];
+                            $cutiHariIni       = $cuti[$user->id][$tanggalKey] ?? null;
+                            $lupaHariIni       = $lupaAbsen[$user->id][$tanggalKey] ?? null;
+                            $sakitHariIni      = $suratSakit[$user->id][$tanggalKey] ?? null;
 
                             $lupaApproved = false;
                             if ($lupaHariIni) {
@@ -109,63 +100,97 @@
                                 }
                             }
 
-                            $absensiValid = $absensiHariIni && $absensiHariIni->jam_masuk
-                                && ($absensiHariIni->status_approval !== 'pending' || $lupaApproved);
-                            $absensiPending = $absensiHariIni
-                                && $absensiHariIni->status_approval === 'pending'
-                                && !$lupaApproved;
+                            $shiftPagi = null; $shiftMalam = null;
+                            $pendingPagi = null; $pendingMalam = null;
+
+                            foreach ($absensiHariIniArr as $absen) {
+                                if ($absen->shift === 'malam') {
+                                    if ($absen->status_approval === 'pending' && !$lupaApproved) $pendingMalam = $absen;
+                                    elseif ($absen->jam_masuk) $shiftMalam = $absen;
+                                } else {
+                                    if ($absen->status_approval === 'pending' && !$lupaApproved) $pendingPagi = $absen;
+                                    elseif ($absen->jam_masuk) $shiftPagi = $absen;
+                                }
+                            }
+                            
+                            $adaAbsensiValid = $shiftPagi || $shiftMalam;
+                            $adaPending = $pendingPagi || $pendingMalam;
+
+                            $kode = '-'; 
+                            $jamMasukText = null; $jamPulangText = null;
+                            
+                            // Default Warna
+                            $bgColor = '#FFFFFF';
+                            $textColor = '#94A3B8';
+
+                            // Cek Status
+                            if ($tgl->isWeekend()) {
+                                if ($adaAbsensiValid) {
+                                    if ($shiftMalam) { $kode = 'M'; $bgColor = '#EDE9FE'; $textColor = '#6D28D9'; }
+                                    else { $kode = 'H'; $bgColor = '#D1FAE5'; $textColor = '#065F46'; }
+                                    $jumlahHadir++;
+                                    $tempMasuk = $shiftPagi ? $shiftPagi->jam_masuk : $shiftMalam->jam_masuk;
+                                    $tempPulang = $shiftPagi ? $shiftPagi->jam_pulang : $shiftMalam->jam_pulang;
+                                    $jamMasukText  = \Carbon\Carbon::parse($tempMasuk)->format('H:i');
+                                    $jamPulangText = $tempPulang ? \Carbon\Carbon::parse($tempPulang)->format('H:i') : null;
+                                } elseif ($adaPending) {
+                                    $kode = 'P'; $bgColor = '#FED7AA'; $textColor = '#9A3412'; $jumlahPending++;
+                                    $tempMasuk = $pendingPagi ? $pendingPagi->jam_masuk : $pendingMalam->jam_masuk;
+                                    $jamMasukText = $tempMasuk ? \Carbon\Carbon::parse($tempMasuk)->format('H:i') : null;
+                                } else {
+                                    $kode = 'LIB'; $bgColor = '#FEE2E2'; $textColor = '#B91C1C';
+                                }
+                            } else {
+                                if ($sakitHariIni) {
+                                    $kode = 'S'; $bgColor = '#FFE4E6'; $textColor = '#9F1239'; $jumlahSakit++;
+                                } elseif ($cutiHariIni) {
+                                    if ($cutiHariIni->jenis_cuti === 'alasan_penting') {
+                                        $kode = 'CAP'; $bgColor = '#FFEDD5'; $textColor = '#C2410C'; $jumlahCAP++;
+                                    } else {
+                                        $kode = 'C'; $bgColor = '#FEF3C7'; $textColor = '#92400E'; $jumlahCuti++;
+                                    }
+                                } elseif ($adaAbsensiValid) {
+                                    if ($shiftMalam) { $kode = 'M'; $bgColor = '#EDE9FE'; $textColor = '#6D28D9'; }
+                                    else { $kode = 'H'; $bgColor = '#D1FAE5'; $textColor = '#065F46'; }
+                                    $jumlahHadir++;
+                                    $tempMasuk = $shiftPagi ? $shiftPagi->jam_masuk : $shiftMalam->jam_masuk;
+                                    $tempPulang = $shiftPagi ? $shiftPagi->jam_pulang : $shiftMalam->jam_pulang;
+                                    $jamMasukText  = \Carbon\Carbon::parse($tempMasuk)->format('H:i');
+                                    $jamPulangText = $tempPulang ? \Carbon\Carbon::parse($tempPulang)->format('H:i') : null;
+                                } elseif ($lupaApproved) {
+                                    $kode = 'H'; $bgColor = '#D1FAE5'; $textColor = '#065F46'; $jumlahHadir++;
+                                } elseif ($lupaHariIni && !$adaPending) {
+                                    $kode = 'LA'; $bgColor = '#E0F2FE'; $textColor = '#075985'; $jumlahLupa++;
+                                } elseif ($adaPending) {
+                                    $kode = 'P'; $bgColor = '#FED7AA'; $textColor = '#9A3412'; $jumlahPending++;
+                                    $tempMasuk = $pendingPagi ? $pendingPagi->jam_masuk : $pendingMalam->jam_masuk;
+                                    $jamMasukText = $tempMasuk ? \Carbon\Carbon::parse($tempMasuk)->format('H:i') : null;
+                                }
+                            }
                         @endphp
 
-                        @if ($tgl->isWeekend())
-                            @if ($absensiValid)
-                                @php
-                                    if ($absensiHariIni->shift === 'malam') { $kode = 'M'; $class = 'malam'; }
-                                    else { $kode = 'H'; $class = 'hadir'; }
-                                    $jumlahHadir++;
-                                    $jamMasukText  = \Carbon\Carbon::parse($absensiHariIni->jam_masuk)->format('H:i');
-                                    $jamPulangText = $absensiHariIni->jam_pulang ? \Carbon\Carbon::parse($absensiHariIni->jam_pulang)->format('H:i') : null;
-                                @endphp
-                            @elseif ($absensiPending)
-                                @php
-                                    $kode = 'P'; $class = 'pending'; $jumlahPending++;
-                                    $jamMasukText = $absensiHariIni->jam_masuk ? \Carbon\Carbon::parse($absensiHariIni->jam_masuk)->format('H:i') : null;
-                                @endphp
-                            @else
-                                @php $kode = 'LIB'; $class = 'libur'; @endphp
+                        {{-- PAKAI INLINE STYLE BIAR WARNA KEBACA DI PDF --}}
+                        <td style="background-color: {{ $bgColor }}; color: {{ $textColor }}; border: 1px solid #94A3B8; padding: 2px; text-align: center; vertical-align: middle;">
+                            
+                            @if($shiftPagi)
+                                <span class="kode">H</span>
+                                @if($shiftPagi->jam_masuk)<span class="jam-in">↓{{ \Carbon\Carbon::parse($shiftPagi->jam_masuk)->format('H:i') }}</span>@endif
+                                @if($shiftPagi->jam_pulang)<span class="jam-out">↑{{ \Carbon\Carbon::parse($shiftPagi->jam_pulang)->format('H:i') }}</span>@endif
                             @endif
-                        @else
-                            @if ($sakitHariIni)
-                                @php $kode = 'S'; $class = 'sakit'; $jumlahSakit++; @endphp
-                            @elseif ($cutiHariIni)
-                                @if ($cutiHariIni->jenis_cuti === 'alasan_penting')
-                                    @php $kode = 'CAP'; $class = 'cap'; $jumlahCAP++; @endphp
-                                @else
-                                    @php $kode = 'C'; $class = 'cuti'; $jumlahCuti++; @endphp
-                                @endif
-                            @elseif ($absensiValid)
-                                @php
-                                    if ($absensiHariIni->shift === 'malam') { $kode = 'M'; $class = 'malam'; }
-                                    else { $kode = 'H'; $class = 'hadir'; }
-                                    $jumlahHadir++;
-                                    $jamMasukText  = \Carbon\Carbon::parse($absensiHariIni->jam_masuk)->format('H:i');
-                                    $jamPulangText = $absensiHariIni->jam_pulang ? \Carbon\Carbon::parse($absensiHariIni->jam_pulang)->format('H:i') : null;
-                                @endphp
-                            @elseif ($lupaApproved)
-                                @php $kode = 'H'; $class = 'hadir'; $jumlahHadir++; @endphp
-                            @elseif ($lupaHariIni && !$absensiPending)
-                                @php $kode = 'LA'; $class = 'lupa'; $jumlahLupa++; @endphp
-                            @elseif ($absensiPending)
-                                @php
-                                    $kode = 'P'; $class = 'pending'; $jumlahPending++;
-                                    $jamMasukText = $absensiHariIni->jam_masuk ? \Carbon\Carbon::parse($absensiHariIni->jam_masuk)->format('H:i') : null;
-                                @endphp
+                            
+                            @if($shiftMalam)
+                                <hr style="border: 0; border-top: 1px dashed #999; margin: 2px 0;">
+                                <span class="kode">M</span>
+                                @if($shiftMalam->jam_masuk)<span class="jam-in">↓{{ \Carbon\Carbon::parse($shiftMalam->jam_masuk)->format('H:i') }}</span>@endif
+                                @if($shiftMalam->jam_pulang)<span class="jam-out">↑{{ \Carbon\Carbon::parse($shiftMalam->jam_pulang)->format('H:i') }}</span>@endif
                             @endif
-                        @endif
 
-                        <td class="{{ $class }}">
-                            <span class="kode">{{ $kode }}</span>
-                            @if($jamMasukText)<span class="jam-in">↓{{ $jamMasukText }}</span>@endif
-                            @if($jamPulangText)<span class="jam-out">↑{{ $jamPulangText }}</span>@endif
+                            {{-- Jika tidak ada Pagi/Malam, tapi ada kode lain --}}
+                            @if(!$shiftPagi && !$shiftMalam)
+                                <span class="kode">{{ $kode }}</span>
+                                @if($jamMasukText)<span class="jam-in">↓{{ $jamMasukText }}</span>@endif
+                                @if($jamPulangText)<span class="jam-out">↑{{ $jamPulangText }}</span>@endif
+                            @endif
                         </td>
                     @endforeach
 

@@ -25,30 +25,35 @@ class RekapabsensiController extends Controller
      * Susun data absensi per-user / per-tanggal.
      * TIDAK dipakai untuk hitung statistik — hanya untuk tampilan matrix.
      */
-    private function susunAbsensi($absensiData, bool $perUser = true): array
-    {
-        $absensi      = [];
-        $absensiHadir = [];
+        private function susunAbsensi($absensiData, bool $perUser = true): array
+            {
+                $absensi = [];
+                $absensiHadir = [];
 
-        foreach ($absensiData as $item) {
-            $tanggalKey = Carbon::parse($item->tanggal)->format('Y-m-d');
+                foreach ($absensiData as $item) {
+                    $tanggalKey = \Carbon\Carbon::parse($item->tanggal)->format('Y-m-d');
 
-            if ($perUser) {
-                $absensi[$item->user_id][$tanggalKey] = $item;
-                if ($item->status_approval !== 'pending') {
-                    $absensiHadir[$item->user_id][$tanggalKey] = $item;
+                    if ($perUser) {
+                        // Simpan semua record per pegawai dan tanggal,
+                        // supaya shift pagi dan malam tidak saling menimpa.
+                        $absensi[$item->user_id][$tanggalKey][] = $item;
+
+                        if ($item->status_approval !== 'pending') {
+                            $absensiHadir[$item->user_id][$tanggalKey][] = $item;
+                        }
+                    } else {
+                        // Rekap pribadi tetap menggunakan satu record per tanggal
+                        // sampai tampilan dan statistik pribadinya disesuaikan.
+                        $absensi[$tanggalKey] = $item;
+
+                        if ($item->status_approval !== 'pending') {
+                            $absensiHadir[$tanggalKey] = $item;
+                        }
+                    }
                 }
-            } else {
-                $absensi[$tanggalKey] = $item;
-                if ($item->status_approval !== 'pending') {
-                    $absensiHadir[$tanggalKey] = $item;
-                }
+
+                return [$absensi, $absensiHadir];
             }
-        }
-
-        return [$absensi, $absensiHadir];
-    }
-
     /**
      * Cek apakah pengajuan lupa absen sudah disetujui.
      * Support berbagai variasi field & value.

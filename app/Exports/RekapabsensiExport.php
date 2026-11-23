@@ -28,8 +28,6 @@ class RekapabsensiExport implements FromArray, WithStyles, WithColumnWidths, Wit
     protected $tahun;
     protected $role;
     protected $jumlahTanggal = 0;
-
-    // Ringkasan: untuk PPNPN ada 6, untuk magang cuma 1
     protected $jumlahRingkasan = 6;
 
     public function __construct($bulan, $tahun, $role = 'ppnpn')
@@ -37,8 +35,6 @@ class RekapabsensiExport implements FromArray, WithStyles, WithColumnWidths, Wit
         $this->bulan = $bulan;
         $this->tahun = $tahun;
         $this->role  = in_array($role, ['ppnpn', 'magang'], true) ? $role : 'ppnpn';
-
-        // ⬇️ Magang cuma punya "Hadir"
         $this->jumlahRingkasan = ($this->role === 'magang') ? 1 : 6;
     }
 
@@ -58,14 +54,12 @@ class RekapabsensiExport implements FromArray, WithStyles, WithColumnWidths, Wit
         $tanggalAwal  = Carbon::create($this->tahun, $this->bulan, 1)->startOfMonth();
         $tanggalAkhir = Carbon::create($this->tahun, $this->bulan, 1)->endOfMonth();
 
-        // ⬇️ Ambil user sesuai role
         $users = User::with('profil')
             ->where('role', $this->role)
             ->where('status', 'aktif')
             ->orderBy('name')
             ->get();
 
-        // ABSENSI
         $dataAbsensi = Absensi::whereBetween('tanggal', [
                 $tanggalAwal->format('Y-m-d'),
                 $tanggalAkhir->format('Y-m-d'),
@@ -75,10 +69,9 @@ class RekapabsensiExport implements FromArray, WithStyles, WithColumnWidths, Wit
 
         $absensi = [];
         foreach ($dataAbsensi as $item) {
-            $absensi[$item->user_id][Carbon::parse($item->tanggal)->format('Y-m-d')] = $item;
+            $absensi[$item->user_id][Carbon::parse($item->tanggal)->format('Y-m-d')][] = $item;
         }
 
-        // ⬇️ CUTI — cuma di-load untuk PPNPN
         $cuti = [];
         if ($this->role === 'ppnpn') {
             $dataCuti = Pengajuancuti::whereDate('tanggal_mulai', '<=', $tanggalAkhir)
@@ -98,7 +91,6 @@ class RekapabsensiExport implements FromArray, WithStyles, WithColumnWidths, Wit
             }
         }
 
-        // ⬇️ LUPA ABSEN — cuma untuk PPNPN
         $lupaAbsen = [];
         if ($this->role === 'ppnpn') {
             $dataLupa = Pengajuanlupaabsen::whereBetween('tanggal', [
@@ -113,7 +105,6 @@ class RekapabsensiExport implements FromArray, WithStyles, WithColumnWidths, Wit
             }
         }
 
-        // ⬇️ SURAT SAKIT — cuma untuk PPNPN
         $suratSakit = [];
         if ($this->role === 'ppnpn') {
             $dataSakit = Pengajuansurat::whereBetween('tanggal', [
@@ -136,10 +127,8 @@ class RekapabsensiExport implements FromArray, WithStyles, WithColumnWidths, Wit
             }
         }
 
-        // ⬇️ LABEL ROLE
         $labelRole = $this->role === 'magang' ? 'Magang / PKL' : 'PPNPN';
 
-        // ⬇️ HEADER
         $hasil = [];
         $header1 = ['No', 'Nama ' . $labelRole, 'Jabatan'];
         $header2 = ['', '', ''];
@@ -152,13 +141,9 @@ class RekapabsensiExport implements FromArray, WithStyles, WithColumnWidths, Wit
             $cursor->addDay();
         }
 
-        // ⬇️ KOLOM RINGKASAN — dinamis
         if ($this->role === 'magang') {
-            // Cuma "Hadir"
-            $header1[] = 'Hadir';
-            $header2[] = '';
+            $header1[] = 'Hadir'; $header2[] = '';
         } else {
-            // PPNPN: 6 kolom
             $header1[] = 'Hadir'; $header1[] = 'Cuti';  $header1[] = 'CAP';
             $header1[] = 'Sakit'; $header1[] = 'Lupa';  $header1[] = 'Pending';
             $header2[] = ''; $header2[] = ''; $header2[] = '';
@@ -168,7 +153,6 @@ class RekapabsensiExport implements FromArray, WithStyles, WithColumnWidths, Wit
         $hasil[] = $header1;
         $hasil[] = $header2;
 
-        // ⬇️ DATA PER USER
         foreach ($users as $index => $user) {
 
             $baris = [
@@ -186,82 +170,109 @@ class RekapabsensiExport implements FromArray, WithStyles, WithColumnWidths, Wit
 
                 $tanggalKey = $cursor->format('Y-m-d');
 
-                $absensiHariIni = $absensi[$user->id][$tanggalKey] ?? null;
+                $absensiHariIniArr = $absensi[$user->id][$tanggalKey] ?? [];
                 $cutiHariIni    = $cuti[$user->id][$tanggalKey] ?? null;
                 $lupaHariIni    = $lupaAbsen[$user->id][$tanggalKey] ?? null;
                 $sakitHariIni   = $suratSakit[$user->id][$tanggalKey] ?? null;
 
                 $lupaApproved = $this->isLupaApproved($lupaHariIni);
 
-                $absensiValid = $absensiHariIni
-                    && $absensiHariIni->jam_masuk
-                    && ($absensiHariIni->status_approval !== 'pending' || $lupaApproved);
+                $shiftPagi = null; $shiftMalam = null;
+                $pendingPagi = null; $pendingMalam = null;
 
-                $absensiPending = $absensiHariIni
-                    && $absensiHariIni->status_approval === 'pending'
-                    && !$lupaApproved;
+                foreach ($absensiHariIniArr as $absen) {
+                    if ($absen->shift === 'malam') {
+                        if ($absen->status_approval === 'pending' && !$lupaApproved) $pendingMalam = $absen;
+                        elseif ($absen->jam_masuk) $shiftMalam = $absen;
+                    } else {
+                        if ($absen->status_approval === 'pending' && !$lupaApproved) $pendingPagi = $absen;
+                        elseif ($absen->jam_masuk) $shiftPagi = $absen;
+                    }
+                }
+
+                $adaAbsensiValid = $shiftPagi || $shiftMalam;
+                $adaPending = $pendingPagi || $pendingMalam;
 
                 $kode = '-';
                 $jamMasukText = null; $jamPulangText = null;
 
                 if ($cursor->isWeekend()) {
-                    if ($absensiValid) {
-                        $kode = ($absensiHariIni->shift === 'malam') ? 'M' : 'H';
+                    if ($adaAbsensiValid) {
+                        $kode = ($shiftMalam) ? 'M' : 'H';
                         $jumlahHadir++;
-                        $jamMasukText = $absensiHariIni->jam_masuk ? Carbon::parse($absensiHariIni->jam_masuk)->format('H:i') : null;
-                        $jamPulangText = $absensiHariIni->jam_pulang ? Carbon::parse($absensiHariIni->jam_pulang)->format('H:i') : null;
-                    } elseif ($absensiPending) {
+                        $tempMasuk = $shiftPagi ? $shiftPagi->jam_masuk : $shiftMalam->jam_masuk;
+                        $tempPulang = $shiftPagi ? $shiftPagi->jam_pulang : $shiftMalam->jam_pulang;
+                        $jamMasukText = $tempMasuk ? Carbon::parse($tempMasuk)->format('H:i') : null;
+                        $jamPulangText = $tempPulang ? Carbon::parse($tempPulang)->format('H:i') : null;
+                    } elseif ($adaPending) {
                         $kode = 'P'; $jumlahPending++;
-                        $jamMasukText = $absensiHariIni->jam_masuk ? Carbon::parse($absensiHariIni->jam_masuk)->format('H:i') : null;
+                        $tempMasuk = $pendingPagi ? $pendingPagi->jam_masuk : $pendingMalam->jam_masuk;
+                        $jamMasukText = $tempMasuk ? Carbon::parse($tempMasuk)->format('H:i') : null;
                     } else {
                         $kode = 'LIB';
                     }
                 } else {
-                    // ⬇️ Untuk MAGANG: cuma cek absensi (tidak ada cuti/sakit/lupa)
                     if ($this->role === 'magang') {
-                        if ($absensiValid) {
-                            $kode = ($absensiHariIni->shift === 'malam') ? 'M' : 'H';
+                        if ($adaAbsensiValid) {
+                            $kode = ($shiftMalam) ? 'M' : 'H';
                             $jumlahHadir++;
-                            $jamMasukText = $absensiHariIni->jam_masuk ? Carbon::parse($absensiHariIni->jam_masuk)->format('H:i') : null;
-                            $jamPulangText = $absensiHariIni->jam_pulang ? Carbon::parse($absensiHariIni->jam_pulang)->format('H:i') : null;
-                        } elseif ($absensiPending) {
+                            $tempMasuk = $shiftPagi ? $shiftPagi->jam_masuk : $shiftMalam->jam_masuk;
+                            $tempPulang = $shiftPagi ? $shiftPagi->jam_pulang : $shiftMalam->jam_pulang;
+                            $jamMasukText = $tempMasuk ? Carbon::parse($tempMasuk)->format('H:i') : null;
+                            $jamPulangText = $tempPulang ? Carbon::parse($tempPulang)->format('H:i') : null;
+                        } elseif ($adaPending) {
                             $kode = 'P'; $jumlahPending++;
-                            $jamMasukText = $absensiHariIni->jam_masuk ? Carbon::parse($absensiHariIni->jam_masuk)->format('H:i') : null;
+                            $tempMasuk = $pendingPagi ? $pendingPagi->jam_masuk : $pendingMalam->jam_masuk;
+                            $jamMasukText = $tempMasuk ? Carbon::parse($tempMasuk)->format('H:i') : null;
                         }
-                        // selain itu, $kode tetap '-' (tidak hadir)
                     } else {
-                        // PPNPN: logika lengkap
                         if ($sakitHariIni) {
                             $kode = 'S'; $jumlahSakit++;
                         } elseif ($cutiHariIni) {
                             if ($cutiHariIni->jenis_cuti === 'alasan_penting') { $kode = 'CAP'; $jumlahCAP++; }
                             else { $kode = 'C'; $jumlahCuti++; }
-                        } elseif ($absensiValid) {
-                            $kode = ($absensiHariIni->shift === 'malam') ? 'M' : 'H';
+                        } elseif ($adaAbsensiValid) {
+                            $kode = ($shiftMalam) ? 'M' : 'H';
                             $jumlahHadir++;
-                            $jamMasukText = $absensiHariIni->jam_masuk ? Carbon::parse($absensiHariIni->jam_masuk)->format('H:i') : null;
-                            $jamPulangText = $absensiHariIni->jam_pulang ? Carbon::parse($absensiHariIni->jam_pulang)->format('H:i') : null;
+                            $tempMasuk = $shiftPagi ? $shiftPagi->jam_masuk : $shiftMalam->jam_masuk;
+                            $tempPulang = $shiftPagi ? $shiftPagi->jam_pulang : $shiftMalam->jam_pulang;
+                            $jamMasukText = $tempMasuk ? Carbon::parse($tempMasuk)->format('H:i') : null;
+                            $jamPulangText = $tempPulang ? Carbon::parse($tempPulang)->format('H:i') : null;
                         } elseif ($lupaApproved) {
                             $kode = 'H'; $jumlahHadir++;
-                            $jamMasukText = $absensiHariIni && $absensiHariIni->jam_masuk ? Carbon::parse($absensiHariIni->jam_masuk)->format('H:i') : null;
-                        } elseif ($lupaHariIni && !$absensiPending) {
+                            $tempMasuk = $shiftPagi ? $shiftPagi->jam_masuk : $shiftMalam->jam_masuk;
+                            $jamMasukText = $tempMasuk ? Carbon::parse($tempMasuk)->format('H:i') : null;
+                        } elseif ($lupaHariIni && !$adaPending) {
                             $kode = 'LA'; $jumlahLupa++;
-                        } elseif ($absensiPending) {
+                        } elseif ($adaPending) {
                             $kode = 'P'; $jumlahPending++;
-                            $jamMasukText = $absensiHariIni->jam_masuk ? Carbon::parse($absensiHariIni->jam_masuk)->format('H:i') : null;
+                            $tempMasuk = $pendingPagi ? $pendingPagi->jam_masuk : $pendingMalam->jam_masuk;
+                            $jamMasukText = $tempMasuk ? Carbon::parse($tempMasuk)->format('H:i') : null;
                         }
                     }
                 }
 
-                $display = $kode;
-                if ($jamMasukText)  $display .= "\n↓ " . $jamMasukText;
-                if ($jamPulangText) $display .= "\n↑ " . $jamPulangText;
+                // STRING EXCEL (Kita pakai enter 2x biar ada jarak)
+                $display = '';
+                if ($shiftPagi) {
+                    $display .= "H\n↓ " . ($shiftPagi->jam_masuk ? Carbon::parse($shiftPagi->jam_masuk)->format('H:i') : '--:--');
+                    if ($shiftPagi->jam_pulang) $display .= "\n↑ " . Carbon::parse($shiftPagi->jam_pulang)->format('H:i');
+                }
+                if ($shiftMalam) {
+                    if ($display) $display .= "\n\n"; // Jarak antar shift
+                    $display .= "M\n↓ " . ($shiftMalam->jam_masuk ? Carbon::parse($shiftMalam->jam_masuk)->format('H:i') : '--:--');
+                    if ($shiftMalam->jam_pulang) $display .= "\n↑ " . Carbon::parse($shiftMalam->jam_pulang)->format('H:i');
+                }
+                if (!$shiftPagi && !$shiftMalam) {
+                    $display = $kode;
+                    if ($jamMasukText)  $display .= "\n↓ " . $jamMasukText;
+                    if ($jamPulangText) $display .= "\n↑ " . $jamPulangText;
+                }
 
                 $baris[] = $display;
                 $cursor->addDay();
             }
 
-            // ⬇️ KOLOM RINGKASAN — dinamis
             $baris[] = $jumlahHadir;
 
             if ($this->role === 'ppnpn') {
@@ -319,13 +330,11 @@ class RekapabsensiExport implements FromArray, WithStyles, WithColumnWidths, Wit
             'C' => 18,
         ];
 
-        // Kolom tanggal
         for ($i = 4; $i <= $this->jumlahTanggal + 3; $i++) {
             $column = Coordinate::stringFromColumnIndex($i);
             $widths[$column] = 8.5;
         }
 
-        // Kolom ringkasan
         $startRingkasan = $this->jumlahTanggal + 4;
         $endRingkasan   = $this->jumlahTanggal + 3 + $this->jumlahRingkasan;
 
@@ -363,8 +372,9 @@ class RekapabsensiExport implements FromArray, WithStyles, WithColumnWidths, Wit
 
                 $sheet->getStyle("A1:{$lastCol}{$highestRow}")->getAlignment()->setWrapText(true);
 
+                // TINGGI BARIS DIBESARIN JADI 80 BIAR 4 BARIS MUAT
                 for ($row = 3; $row <= $highestRow; $row++) {
-                    $sheet->getRowDimension($row)->setRowHeight(34);
+                    $sheet->getRowDimension($row)->setRowHeight(80); 
                 }
 
                 for ($col = $kolomAwalTanggal; $col <= $kolomAkhirTanggal; $col++) {
@@ -396,11 +406,8 @@ class RekapabsensiExport implements FromArray, WithStyles, WithColumnWidths, Wit
                     }
                 }
 
-                // ⬇️ Warna kolom ringkasan — dinamis
                 $summaryColors = [];
-
                 if ($this->role === 'magang') {
-                    // Cuma "Hadir"
                     $summaryColors[4] = ['D1FAE5', '065F46'];
                 } else {
                     $summaryColors = [

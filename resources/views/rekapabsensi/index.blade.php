@@ -228,7 +228,7 @@
 
                             @php
                                 $tanggalKey = $hari->format('Y-m-d');
-                                $absensiHariIni    = $absensi[$user->id][$tanggalKey] ?? null;
+                                $absensiHariIniArr = $absensi[$user->id][$tanggalKey] ?? [];
                                 $cutiHariIni       = $cuti[$user->id][$tanggalKey] ?? null;
                                 $lupaHariIni       = $lupaAbsen[$user->id][$tanggalKey] ?? null;
                                 $sakitHariIni      = $suratSakit[$user->id][$tanggalKey] ?? null;
@@ -243,137 +243,115 @@
                                         }
                                     }
                                 }
+                                
+                                // Cari shift pagi & malam
+                                $shiftPagi = null;
+                                $shiftMalam = null;
+                                $pendingPagi = null;
+                                $pendingMalam = null;
 
-                                $absensiValid = $absensiHariIni && $absensiHariIni->jam_masuk
-                                    && ($absensiHariIni->status_approval !== 'pending' || $lupaApproved);
-
-                                $absensiPending = $absensiHariIni
-                                    && $absensiHariIni->status_approval === 'pending'
-                                    && !$lupaApproved;
-
-                                $kode = '-';
-                                $warna = 'bg-slate-50 text-slate-300 ring-1 ring-slate-100';
-                                $jamMasukText = null;
-                                $jamPulangText = null;
-                                $belumPulang = false;
-                                $isPending = false;
+                                foreach ($absensiHariIniArr as $absen) {
+                                    if ($absen->shift === 'malam') {
+                                        if ($absen->status_approval === 'pending' && !$lupaApproved) $pendingMalam = $absen;
+                                        elseif ($absen->jam_masuk) $shiftMalam = $absen;
+                                    } else {
+                                        if ($absen->status_approval === 'pending' && !$lupaApproved) $pendingPagi = $absen;
+                                        elseif ($absen->jam_masuk) $shiftPagi = $absen;
+                                    }
+                                }
+                                
+                                $adaAbsensiValid = (bool) ($shiftPagi || $shiftMalam);
+                                $adaPending = (bool) ($pendingPagi || $pendingMalam);
                             @endphp
 
-                            @if($isWeekend)
-                                @if($absensiValid)
-                                    @php
-                                        // ⬇️ Magang selalu "H"
-                                        if ($role === 'magang' || $absensiHariIni->shift !== 'malam') {
-                                            $kode  = 'H';
+                            <td class="px-1 py-2 text-center align-top border-r border-slate-100 min-w-[72px] 
+                                {{ $isWeekend && !$adaAbsensiValid && !$adaPending ? 'bg-red-50/40' : '' }}
+                                {{ $adaPending && !$adaAbsensiValid ? 'bg-orange-50/40' : '' }}
+                                {{ $sakitHariIni ? 'bg-rose-50/40' : '' }}
+                                {{ ($shiftPagi && !$shiftPagi->jam_pulang) || ($shiftMalam && !$shiftMalam->jam_pulang) ? 'bg-amber-50/40' : '' }}">
+
+                                {{-- LOOPING SHIFT (BISA LEBIH DARI 1) --}}
+                                <div class="flex flex-col items-center gap-1.5">
+                                    
+                                    {{-- KALAU PAGI ADA & VALID --}}
+                                    @if($shiftPagi)
+                                        @php
+                                            $kode = $role === 'magang' ? 'H' : 'H';
                                             $warna = 'bg-emerald-100 text-emerald-800 ring-1 ring-emerald-200';
-                                        } else {
-                                            $kode  = 'M';
+                                            $jamMasukText = \Carbon\Carbon::parse($shiftPagi->jam_masuk)->format('H:i');
+                                            $jamPulangText = $shiftPagi->jam_pulang ? \Carbon\Carbon::parse($shiftPagi->jam_pulang)->format('H:i') : null;
+                                            $belumPulang = !$shiftPagi->jam_pulang;
+                                            $jumlahHadir++;
+                                        @endphp
+                                        <div class="w-full">
+                                            <span class="inline-flex items-center justify-center w-8 h-8 rounded-lg text-[10px] font-extrabold {{ $warna }}">H</span>
+                                            <div class="mt-0.5 text-[9px] leading-tight whitespace-nowrap text-slate-600">↓ {{ $jamMasukText }}</div>
+                                            @if($jamPulangText)
+                                                <div class="text-[9px] leading-tight whitespace-nowrap text-slate-500">↑ {{ $jamPulangText }}</div>
+                                            @elseif($belumPulang)
+                                                <div class="text-[9px] leading-tight whitespace-nowrap text-amber-600 font-semibold">↑ ⏳</div>
+                                            @endif
+                                        </div>
+                                    @endif
+
+                                    {{-- KALAU MALAM ADA & VALID --}}
+                                    @if($shiftMalam)
+                                        @php
+                                            $kode = 'M';
                                             $warna = 'bg-violet-100 text-violet-800 ring-1 ring-violet-200';
-                                        }
-                                        $jumlahHadir++;
-                                        $jamMasukText = \Carbon\Carbon::parse($absensiHariIni->jam_masuk)->format('H:i');
-                                        $jamPulangText = $absensiHariIni->jam_pulang ? \Carbon\Carbon::parse($absensiHariIni->jam_pulang)->format('H:i') : null;
-                                        $belumPulang = !$absensiHariIni->jam_pulang;
-                                    @endphp
-                                @elseif($absensiPending)
-                                    @php
-                                        $kode = 'P'; $warna = 'bg-orange-200 text-orange-900 ring-1 ring-orange-300';
-                                        $isPending = true; $jumlahPending++;
-                                        $jamMasukText = $absensiHariIni->jam_masuk ? \Carbon\Carbon::parse($absensiHariIni->jam_masuk)->format('H:i') : null;
-                                    @endphp
-                                @else
-                                    @php $kode = 'LIB'; $warna = 'bg-red-100 text-red-800 ring-1 ring-red-200'; $jumlahLibur++; @endphp
-                                @endif
-                            @else
-
-                                {{-- MAGANG: cuma cek absensi — selalu H --}}
-                                @if($role === 'magang')
-
-                                    @if($absensiValid)
-                                        @php
-                                            // ⬇️ Paksa H
-                                            $kode  = 'H';
-                                            $warna = 'bg-emerald-100 text-emerald-800 ring-1 ring-emerald-200';
-                                            $jumlahHadir++;
-                                            $jamMasukText = \Carbon\Carbon::parse($absensiHariIni->jam_masuk)->format('H:i');
-                                            $jamPulangText = $absensiHariIni->jam_pulang ? \Carbon\Carbon::parse($absensiHariIni->jam_pulang)->format('H:i') : null;
-                                            $belumPulang = !$absensiHariIni->jam_pulang;
+                                            $jamMasukText = \Carbon\Carbon::parse($shiftMalam->jam_masuk)->format('H:i');
+                                            $jamPulangText = $shiftMalam->jam_pulang ? \Carbon\Carbon::parse($shiftMalam->jam_pulang)->format('H:i') : null;
+                                            $belumPulang = !$shiftMalam->jam_pulang;
+                                            $jumlahHadir++; // Malam juga dihitung hadir
                                         @endphp
-                                    @elseif($absensiPending)
-                                        @php
-                                            $kode = 'P'; $warna = 'bg-orange-200 text-orange-900 ring-1 ring-orange-300';
-                                            $isPending = true; $jumlahPending++;
-                                            $jamMasukText = $absensiHariIni->jam_masuk ? \Carbon\Carbon::parse($absensiHariIni->jam_masuk)->format('H:i') : null;
-                                        @endphp
+                                        <div class="w-full border-t border-dashed border-slate-200 pt-1">
+                                            <span class="inline-flex items-center justify-center w-8 h-8 rounded-lg text-[10px] font-extrabold {{ $warna }}">M</span>
+                                            <div class="mt-0.5 text-[9px] leading-tight whitespace-nowrap text-slate-600">↓ {{ $jamMasukText }}</div>
+                                            @if($jamPulangText)
+                                                <div class="text-[9px] leading-tight whitespace-nowrap text-slate-500">↑ {{ $jamPulangText }}</div>
+                                            @elseif($belumPulang)
+                                                <div class="text-[9px] leading-tight whitespace-nowrap text-amber-600 font-semibold">↑ ⏳</div>
+                                            @endif
+                                        </div>
                                     @endif
-                                    {{-- Kalau tidak ada absensi → $kode tetap '-' --}}
 
-                                {{-- PPNPN: logika lengkap --}}
-                                @else
+                                    {{-- KALAU PENDING (PAGI / MALAM) --}}
+                                    @if($pendingPagi || $pendingMalam)
+                                        @php $jumlahPending += ($pendingPagi ? 1 : 0) + ($pendingMalam ? 1 : 0); @endphp
+                                        <div class="w-full mt-1">
+                                            <span class="inline-flex items-center justify-center w-8 h-8 rounded-lg text-[10px] font-extrabold bg-orange-200 text-orange-900 ring-1 ring-orange-300">P</span>
+                                            <div class="mt-0.5 text-[9px] leading-tight text-orange-600 font-bold">⏳</div>
+                                        </div>
+                                    @endif
 
-                                    @if($sakitHariIni)
-                                        @php $kode = 'S'; $warna = 'bg-rose-100 text-rose-800 ring-1 ring-rose-200'; $jumlahSakit++; @endphp
-                                    @elseif($cutiHariIni)
-                                        @if($cutiHariIni->jenis_cuti === 'alasan_penting')
-                                            @php $kode = 'CAP'; $warna = 'bg-orange-100 text-orange-800 ring-1 ring-orange-200'; $jumlahCutiAlasanPenting++; @endphp
+                                    {{-- KALAU GAK ADA ABSENSI TAPI ADA SAKIT/CUTI/LUPA --}}
+                                    @if(!$adaAbsensiValid && !$adaPending)
+                                        @if($sakitHariIni)
+                                            @php $jumlahSakit++; @endphp
+                                            <span class="inline-flex items-center justify-center w-8 h-8 rounded-lg text-[10px] font-extrabold bg-rose-100 text-rose-800 ring-1 ring-rose-200">S</span>
+                                        @elseif($cutiHariIni)
+                                            @if($cutiHariIni->jenis_cuti === 'alasan_penting')
+                                                @php $jumlahCutiAlasanPenting++; @endphp
+                                                <span class="inline-flex items-center justify-center w-8 h-8 rounded-lg text-[10px] font-extrabold bg-orange-100 text-orange-800 ring-1 ring-orange-200">CAP</span>
+                                            @else
+                                                @php $jumlahCuti++; @endphp
+                                                <span class="inline-flex items-center justify-center w-8 h-8 rounded-lg text-[10px] font-extrabold bg-amber-100 text-amber-800 ring-1 ring-amber-200">C</span>
+                                            @endif
+                                        @elseif($lupaApproved)
+                                            @php $jumlahHadir++; @endphp
+                                            <span class="inline-flex items-center justify-center w-8 h-8 rounded-lg text-[10px] font-extrabold bg-emerald-100 text-emerald-800 ring-1 ring-emerald-200">H</span>
+                                        @elseif($lupaHariIni)
+                                            @php $jumlahLupa++; @endphp
+                                            <span class="inline-flex items-center justify-center w-8 h-8 rounded-lg text-[10px] font-extrabold bg-sky-100 text-sky-800 ring-1 ring-sky-200">LA</span>
+                                        @elseif($isWeekend)
+                                            @php $jumlahLibur++; @endphp
+                                            <span class="inline-flex items-center justify-center w-8 h-8 rounded-lg text-[10px] font-extrabold bg-red-100 text-red-800 ring-1 ring-red-200">LIB</span>
                                         @else
-                                            @php $kode = 'C'; $warna = 'bg-amber-100 text-amber-800 ring-1 ring-amber-200'; $jumlahCuti++; @endphp
+                                            <span class="inline-flex items-center justify-center w-8 h-8 rounded-lg text-[10px] font-extrabold bg-slate-50 text-slate-300 ring-1 ring-slate-100">-</span>
                                         @endif
-                                    @elseif($absensiValid)
-                                        @php
-                                            if ($absensiHariIni->shift === 'malam') { $kode = 'M'; $warna = 'bg-violet-100 text-violet-800 ring-1 ring-violet-200'; }
-                                            else { $kode = 'H'; $warna = 'bg-emerald-100 text-emerald-800 ring-1 ring-emerald-200'; }
-                                            $jumlahHadir++;
-                                            $jamMasukText = \Carbon\Carbon::parse($absensiHariIni->jam_masuk)->format('H:i');
-                                            $jamPulangText = $absensiHariIni->jam_pulang ? \Carbon\Carbon::parse($absensiHariIni->jam_pulang)->format('H:i') : null;
-                                            $belumPulang = !$absensiHariIni->jam_pulang;
-                                        @endphp
-                                    @elseif($lupaApproved)
-                                        @php $kode = 'H'; $warna = 'bg-emerald-100 text-emerald-800 ring-1 ring-emerald-200'; $jumlahHadir++; @endphp
-                                    @elseif($lupaHariIni && !$absensiPending)
-                                        @php $kode = 'LA'; $warna = 'bg-sky-100 text-sky-800 ring-1 ring-sky-200'; $jumlahLupa++; @endphp
-                                    @elseif($absensiPending)
-                                        @php
-                                            $kode = 'P'; $warna = 'bg-orange-200 text-orange-900 ring-1 ring-orange-300';
-                                            $isPending = true; $jumlahPending++;
-                                            $jamMasukText = $absensiHariIni->jam_masuk ? \Carbon\Carbon::parse($absensiHariIni->jam_masuk)->format('H:i') : null;
-                                        @endphp
                                     @endif
 
-                                @endif
-                            @endif
-
-                            <td class="px-1 py-2 text-center align-top border-r border-slate-100 min-w-[72px]
-                                {{ $kode === 'LIB' ? 'bg-red-50/40' : '' }}
-                                {{ $isPending ? 'bg-orange-50/40' : '' }}
-                                {{ $kode === 'S' ? 'bg-rose-50/40' : '' }}
-                                {{ $belumPulang ? 'bg-amber-50/40' : '' }}">
-
-                                <span class="inline-flex items-center justify-center w-8 h-8 rounded-lg text-[10px] font-extrabold {{ $warna }}"
-                                      title="{{ $isPending ? 'Menunggu approval admin' : $kode }}">
-                                    {{ $kode }}
-                                </span>
-
-                                @if($jamMasukText)
-                                    <div class="mt-1 text-[9px] leading-tight whitespace-nowrap {{ $isPending ? 'text-orange-700 font-semibold' : 'text-slate-600' }}">
-                                        ↓ {{ $jamMasukText }}
-                                    </div>
-                                @endif
-
-                                @if($jamPulangText)
-                                    <div class="text-[9px] leading-tight whitespace-nowrap text-slate-500">
-                                        ↑ {{ $jamPulangText }}
-                                    </div>
-                                @elseif($belumPulang)
-                                    <div class="text-[9px] leading-tight whitespace-nowrap text-amber-600 font-semibold"
-                                         title="Belum absen pulang">
-                                        ↑ ⏳
-                                    </div>
-                                @endif
-
-                                @if($isPending)
-                                    <div class="mt-0.5 text-[9px] text-orange-600 font-bold">⏳</div>
-                                @endif
+                                </div>
                             </td>
 
                         @endforeach

@@ -24,15 +24,19 @@
         </p>
     </div>
 
-    <div class="flex flex-wrap gap-2">
+    {{-- PERBAIKAN: Menyatukan form & tombol agar tidak ada space kosong --}}
+    <div class="flex flex-wrap items-center gap-2">
         {{-- IMPORT NASIONAL --}}
-        <form action="{{ route('admin.libur.import') }}" method="POST"
+        <form action="{{ route('admin.libur.import') }}" method="POST" class="inline-block m-0"
               onsubmit="return confirm('Import kalender nasional {{ $data['filterTahun'] }}?\n\nData yang sudah ada tidak akan ditimpa.');">
             @csrf
             <input type="hidden" name="tahun" value="{{ $data['filterTahun'] }}">
             <button type="submit"
-                    class="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-500 hover:bg-blue-600 text-white px-4 py-2.5 text-sm font-bold shadow-lg shadow-blue-200 transition">
-                📥 Import Nasional
+                    class="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white px-5 py-2.5 text-sm font-bold shadow-lg shadow-blue-200 transition">
+                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                </svg>
+                <span>Import Nasional</span>
             </button>
         </form>
 
@@ -113,7 +117,7 @@
                             <form action="{{ route('admin.libur.destroy', $l->id) }}"
                                   method="POST"
                                   onsubmit="return confirm('Yakin hapus tanggal libur {{ \Carbon\Carbon::parse($l->tanggal)->format('d M Y') }}?');"
-                                  class="inline">
+                                  class="inline-block m-0">
                                 @csrf
                                 @method('DELETE')
                                 <button type="submit"
