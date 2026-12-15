@@ -16,6 +16,7 @@ class Pengajuancuti extends Model
         'tanggal_mulai',
         'tanggal_selesai',
         'jumlah_hari',
+        'hari_libur_tengah',
         'surat',
         'nama_surat',
         'keterangan',
@@ -27,6 +28,7 @@ class Pengajuancuti extends Model
         'tanggal_mulai'     => 'date',
         'tanggal_selesai'   => 'date',
         'jumlah_hari'       => 'integer',
+        'hari_libur_tengah' =>'integer',
     ];
 
     public function user(): BelongsTo

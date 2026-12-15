@@ -7,12 +7,10 @@ use App\Models\pengajuancuti;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Carbon;
 
 class CutiController extends Controller
 {
-    /**
-     * Daftar pengajuan cuti
-     */
     public function index(Request $request)
     {
         $jenisCuti = $request->get('jenis_cuti');
@@ -22,17 +20,9 @@ class CutiController extends Controller
         $query = pengajuancuti::with(['user', 'user.profil'])
             ->orderBy('tanggal_mulai', 'desc');
 
-        if ($jenisCuti) {
-            $query->where('jenis_cuti', $jenisCuti);
-        }
-
-        if ($userId) {
-            $query->where('user_id', $userId);
-        }
-
-        if ($tahun) {
-            $query->whereYear('tanggal_mulai', $tahun);
-        }
+        if ($jenisCuti) $query->where('jenis_cuti', $jenisCuti);
+        if ($userId)    $query->where('user_id', $userId);
+        if ($tahun)     $query->whereYear('tanggal_mulai', $tahun);
 
         $data['cutis']        = $query->limit(100)->get();
         $data['users']        = User::whereIn('role', ['ppnpn', 'magang'])->orderBy('name')->get();
@@ -40,7 +30,6 @@ class CutiController extends Controller
         $data['filterUser']   = $userId;
         $data['filterTahun']  = $tahun;
 
-        // Ringkasan per user (untuk laporan sisa cuti)
         $data['sisaCutiPerUser'] = User::whereIn('role', ['ppnpn'])
             ->with('profil')
             ->orderBy('name')
@@ -51,7 +40,7 @@ class CutiController extends Controller
                     ->whereYear('tanggal_mulai', $tahun)
                     ->sum('jumlah_hari');
 
-                $jatah = $u->jatah_cuti_tahunan ?? 12;
+                $jatah      = $u->jatah_cuti_tahunan ?? 12;
                 $sebelumnya = $u->cuti_tahunan_sebelumnya ?? 0;
 
                 return [
@@ -69,37 +58,47 @@ class CutiController extends Controller
         ]);
     }
 
-
-    /**
-     * Update pengajuan cuti (koreksi admin)
-     */
     public function update(Request $request, $id)
     {
         $validated = $request->validate([
             'jenis_cuti'        => ['required', 'in:tahunan,alasan_penting'],
             'tanggal_mulai'     => ['required', 'date'],
             'tanggal_selesai'   => ['required', 'date', 'after_or_equal:tanggal_mulai'],
-            'jumlah_hari'       => ['required', 'integer', 'min:1', 'max:365'],
+            'hari_libur_tengah' => ['required', 'integer', 'min:0', 'max:30'], // <--- GANTI
             'keterangan'        => ['nullable', 'string', 'max:1000'],
         ]);
 
         $cuti = pengajuancuti::findOrFail($id);
+
+        // Hitung ulang hari kerja & kurangi libur tengah
+        $hariKerja = 0;
+        $tgl     = Carbon::parse($validated['tanggal_mulai']);
+        $selesai = Carbon::parse($validated['tanggal_selesai']);
+
+        while ($tgl->lte($selesai)) {
+            if ($tgl->isWeekday()) $hariKerja++;
+            $tgl->addDay();
+        }
+
+        $jumlahHariBaru = $hariKerja - $validated['hari_libur_tengah'];
+
+        if ($jumlahHariBaru <= 0) {
+            return back()->withInput()->with('error', 'Total hari cuti tidak boleh 0 atau minus.');
+        }
+
+        $validated['jumlah_hari'] = $jumlahHariBaru;
+
         $cuti->update($validated);
 
         return redirect()
             ->route('admin.control', ['tab' => 'cuti'])
-            ->with('success', 'Pengajuan cuti berhasil diperbarui.');
+            ->with('success', 'Pengajuan cuti berhasil diperbarui. Total potong cuti: ' . $jumlahHariBaru . ' hari.');
     }
 
-
-    /**
-     * Hapus pengajuan cuti
-     */
     public function destroy($id)
     {
         $cuti = pengajuancuti::findOrFail($id);
 
-        // Hapus file surat kalau ada
         if ($cuti->surat && Storage::disk('public')->exists($cuti->surat)) {
             Storage::disk('public')->delete($cuti->surat);
         }

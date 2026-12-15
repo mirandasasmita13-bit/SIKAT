@@ -326,10 +326,20 @@
                     </div>
                 </div>
 
+                <!-- jumlah hari (readonly) -->
+
                 <div>
-                    <label class="block text-sm font-semibold text-slate-700 mb-1.5">Jumlah Hari</label>
-                    <input type="number" name="jumlah_hari" id="edit_jumlah_hari" required min="1" max="365"
+                    <label class="block text-sm font-semibold text-slate-700 mb-1.5">Jumlah Hari (Dihitung Sistem)</label>
+                    <input type="number" name="jumlah_hari" id="edit_jumlah_hari" required min="1" max="365" readonly
+                           class="w-full rounded-xl border border-slate-200 bg-slate-100 px-4 py-3 text-sm text-slate-500 outline-none cursor-not-allowed">
+                </div>
+
+                 {{-- ===== TAMBAHKAN INPUT INI ===== --}}
+                <div>
+                    <label class="block text-sm font-semibold text-slate-700 mb-1.5">Hari Libur di Tengah</label>
+                    <input type="number" name="hari_libur_tengah" id="edit_hari_libur_tengah" required min="0" max="30"
                            class="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-100">
+                    <p class="text-xs text-slate-400 mt-1">Jika diubah, jumlah hari akan dihitung ulang saat disimpan.</p>
                 </div>
 
                 <div>
@@ -425,6 +435,7 @@
                 <div><p class="text-xs text-slate-400">Username</p><p class="font-mono text-xs">${c.user?.username ?? '—'}</p></div>
                 <div><p class="text-xs text-slate-400">Jenis Cuti</p><p class="font-semibold">${c.jenis_cuti}</p></div>
                 <div><p class="text-xs text-slate-400">Jumlah Hari</p><p class="font-semibold">${c.jumlah_hari} hari</p></div>
+                <div><p class="text-xs text-slate-400">Libur Tengah</p><p class="font-semibold">${c.hari_libur_tengah ?? 0} hari</p></div>
                 <div><p class="text-xs text-slate-400">Tanggal Mulai</p><p class="font-semibold">${c.tanggal_mulai}</p></div>
                 <div><p class="text-xs text-slate-400">Tanggal Selesai</p><p class="font-semibold">${c.tanggal_selesai}</p></div>
             </div>
@@ -463,7 +474,7 @@
         document.getElementById('edit_tanggal_selesai').value = c.tanggal_selesai || '';
         document.getElementById('edit_jumlah_hari').value     = c.jumlah_hari || 1;
         document.getElementById('edit_keterangan').value      = c.keterangan || '';
-
+        document.getElementById('edit_hari_libur_tengah').value = c.hari_libur_tengah || 0;
         showModal(modalEditCuti);
     }
     function tutupEditCuti() { hideModal(modalEditCuti); }

@@ -172,6 +172,26 @@
                                class="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-700 outline-none focus:border-purple-400 focus:ring-2 focus:ring-purple-100">
                     </div>
 
+                    {{-- ===== FIX: TAMBAHKAN sm:col-span-2 DI SINI ===== --}}
+                    <div class="sm:col-span-2 bg-slate-50 p-4 rounded-xl border border-slate-200">
+                        <label class="flex items-center gap-2 cursor-pointer">
+                            <input type="checkbox" id="is_ada_libur" 
+                                   class="w-4 h-4 text-purple-600 rounded border-slate-300 focus:ring-purple-500"
+                                   {{ old('is_ada_libur') ? 'checked' : '' }}>
+                            <span class="text-sm font-semibold text-slate-700">Ada hari libur di tengah rentang cuti ini?</span>
+                        </label>
+                        
+                        <div id="input_libur_container" class="mt-3 {{ old('is_ada_libur') ? '' : 'hidden' }}">
+                            <label class="block text-xs font-semibold text-slate-600 mb-1">Berapa hari libur di tengah?</label>
+                            <input type="number" name="hari_libur_tengah" id="hari_libur_tengah" 
+                                   value="{{ old('hari_libur_tengah', 0) }}" min="0" max="30"
+                                   class="w-full sm:w-1/2 rounded-xl border border-slate-200 px-4 py-2 text-sm outline-none focus:border-purple-400 focus:ring-2 focus:ring-purple-100">
+                            <p class="text-xs text-slate-400 mt-1">Contoh: Cuti tgl 2-5, tapi tgl 4 libur shift. Maka isi 1.</p>
+                        </div>
+                    </div>
+                    {{-- ===== AKHIR BLOK TAMBAHAN ===== --}}
+
+
                     {{-- KETERANGAN --}}
                     <div class="sm:col-span-2">
                         <label for="keterangan" class="block text-sm font-semibold text-slate-700 mb-2">
@@ -748,8 +768,32 @@ document.addEventListener('DOMContentLoaded', function () {
         }
     });
 
-});
 
+    /* =====================================================
+       CHECKBOX LIBUR TENGAH
+    ====================================================== */
+
+    const checkboxLibur = document.getElementById('is_ada_libur');
+    const containerInput = document.getElementById('input_libur_container');
+    const inputLibur = document.getElementById('hari_libur_tengah');
+
+    if (checkboxLibur && containerInput && inputLibur) {
+        function toggleInputLibur() {
+            if (checkboxLibur.checked) {
+                containerInput.classList.remove('hidden');
+                inputLibur.required = true;
+            } else {
+                containerInput.classList.add('hidden');
+                inputLibur.required = false;
+                inputLibur.value = 0;
+            }
+        }
+
+        toggleInputLibur();
+        checkboxLibur.addEventListener('change', toggleInputLibur);
+    }
+
+}); // <-- PENUTUP DOMContentLoaded UTAMA
 </script>
 
 @endsection

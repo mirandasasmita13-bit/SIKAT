@@ -151,6 +151,7 @@ Route::middleware(['auth', 'role:admin'])->group(function () {
     Route::get('/monitoring-cuti-tambahan/{cutiTambahan}/download', [CutiTambahanController::class, 'downloadSurat'])->name('cuti_tambahan.admin.download');
     Route::put('/monitoring-cuti-tambahan/{cutiTambahan}', [CutiTambahanController::class, 'adminUpdate'])->name('cuti_tambahan.admin.update');
     Route::post('/monitoring-cuti-tambahan/{cutiTambahan}/cancel', [CutiTambahanController::class, 'adminCancel'])->name('cuti_tambahan.admin.cancel');
+    Route::delete('/monitoring-cuti-tambahan/{id}', [\App\Http\Controllers\CutiTambahanController::class, 'adminDelete'])->name('cuti_tambahan.admin.delete');
     
     // TAMBAHAN: Route hapus permanen (dari pesan sebelumnya)
     Route::delete('/monitoring-cuti-tambahan/{cutiTambahan}', [CutiTambahanController::class, 'adminDestroy'])->name('cuti_tambahan.admin.destroy');
