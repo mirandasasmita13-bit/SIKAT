@@ -21,43 +21,132 @@ class RekapabsensiController extends Controller
        HELPER
        ========================================================= */
 
+    private function susunAbsensi($absensiData, bool $perUser = true): array
+    {
+        $absensi = [];
+        $absensiHadir = [];
+
+        foreach ($absensiData as $item) {
+            $tanggalKey = \Carbon\Carbon::parse($item->tanggal)->format('Y-m-d');
+
+            if ($perUser) {
+                $absensi[$item->user_id][$tanggalKey][] = $item;
+
+                if ($item->status_approval !== 'pending') {
+                    $absensiHadir[$item->user_id][$tanggalKey][] = $item;
+                }
+            } else {
+                $absensi[$tanggalKey] = $item;
+
+                if ($item->status_approval !== 'pending') {
+                    $absensiHadir[$tanggalKey] = $item;
+                }
+            }
+        }
+
+        return [$absensi, $absensiHadir];
+    }
+
     /**
-     * Susun data absensi per-user / per-tanggal.
-     * TIDAK dipakai untuk hitung statistik — hanya untuk tampilan matrix.
+     * Susun data cuti per user (untuk admin).
+     * Sudah mempertimbangkan hari_libur_tengah.
      */
-        private function susunAbsensi($absensiData, bool $perUser = true): array
-            {
-                $absensi = [];
-                $absensiHadir = [];
+    private function susunCutiPerUser($cutiData, $tanggalAwal, $tanggalAkhir): array
+    {
+        $cuti = [];
 
-                foreach ($absensiData as $item) {
-                    $tanggalKey = \Carbon\Carbon::parse($item->tanggal)->format('Y-m-d');
+        foreach ($cutiData as $item) {
+            $mulai   = Carbon::parse($item->tanggal_mulai);
+            $selesai = Carbon::parse($item->tanggal_selesai);
+            $liburTengah = (int) ($item->hari_libur_tengah ?? 0);
 
-                    if ($perUser) {
-                        // Simpan semua record per pegawai dan tanggal,
-                        // supaya shift pagi dan malam tidak saling menimpa.
-                        $absensi[$item->user_id][$tanggalKey][] = $item;
+            // Kumpulkan tanggal-tanggal hari kerja dalam rentang cuti
+            $hariKerjaList = [];
+            $cursor = $mulai->copy();
+            while ($cursor->lte($selesai)) {
+                if (!$cursor->isWeekend() && $cursor->between($tanggalAwal, $tanggalAkhir)) {
+                    $hariKerjaList[] = $cursor->format('Y-m-d');
+                }
+                $cursor->addDay();
+            }
 
-                        if ($item->status_approval !== 'pending') {
-                            $absensiHadir[$item->user_id][$tanggalKey][] = $item;
-                        }
-                    } else {
-                        // Rekap pribadi tetap menggunakan satu record per tanggal
-                        // sampai tampilan dan statistik pribadinya disesuaikan.
-                        $absensi[$tanggalKey] = $item;
+            // Tentukan tanggal mana yang di-skip (bolong)
+            $skipTanggal = [];
+            $total = count($hariKerjaList);
 
-                        if ($item->status_approval !== 'pending') {
-                            $absensiHadir[$tanggalKey] = $item;
-                        }
+            if ($liburTengah > 0 && $total > 0) {
+                // Skip dari tengah: ambil posisi tengah, lalu bergeser
+                $startSkip = (int) floor($total / 2);
+                for ($i = 0; $i < $liburTengah && $i < $total; $i++) {
+                    $idx = $startSkip + $i;
+                    if ($idx >= $total) {
+                        $idx = $total - 1 - ($idx - $total);
+                    }
+                    if (isset($hariKerjaList[$idx])) {
+                        $skipTanggal[] = $hariKerjaList[$idx];
                     }
                 }
-
-                return [$absensi, $absensiHadir];
             }
+
+            // Tandai cuti, kecuali yang di-skip
+            foreach ($hariKerjaList as $tgl) {
+                if (!in_array($tgl, $skipTanggal)) {
+                    $cuti[$item->user_id][$tgl] = $item;
+                }
+            }
+        }
+
+        return $cuti;
+    }
+
     /**
-     * Cek apakah pengajuan lupa absen sudah disetujui.
-     * Support berbagai variasi field & value.
+     * Susun data cuti flat (untuk rekap pribadi user).
+     * Sudah mempertimbangkan hari_libur_tengah.
      */
+    private function susunCutiFlat($cutiData, $tanggalAwal, $tanggalAkhir): array
+    {
+        $cuti = [];
+
+        foreach ($cutiData as $item) {
+            $mulai   = Carbon::parse($item->tanggal_mulai);
+            $selesai = Carbon::parse($item->tanggal_selesai);
+            $liburTengah = (int) ($item->hari_libur_tengah ?? 0);
+
+            $hariKerjaList = [];
+            $cursor = $mulai->copy();
+            while ($cursor->lte($selesai)) {
+                if (!$cursor->isWeekend() && $cursor->between($tanggalAwal, $tanggalAkhir)) {
+                    $hariKerjaList[] = $cursor->format('Y-m-d');
+                }
+                $cursor->addDay();
+            }
+
+            $skipTanggal = [];
+            $total = count($hariKerjaList);
+
+            if ($liburTengah > 0 && $total > 0) {
+                $startSkip = (int) floor($total / 2);
+                for ($i = 0; $i < $liburTengah && $i < $total; $i++) {
+                    $idx = $startSkip + $i;
+                    if ($idx >= $total) {
+                        $idx = $total - 1 - ($idx - $total);
+                    }
+                    if (isset($hariKerjaList[$idx])) {
+                        $skipTanggal[] = $hariKerjaList[$idx];
+                    }
+                }
+            }
+
+            foreach ($hariKerjaList as $tgl) {
+                if (!in_array($tgl, $skipTanggal)) {
+                    $cuti[$tgl] = $item;
+                }
+            }
+        }
+
+        return $cuti;
+    }
+
     private function isLupaApproved($lupa): bool
     {
         if (!$lupa) return false;
@@ -72,10 +161,6 @@ class RekapabsensiController extends Controller
         return false;
     }
 
-    /**
-     * RULE UTAMA — tentukan kode & hitung per tanggal.
-     * Dipakai SEMUA method (view, PDF, Excel) supaya konsisten.
-     */
     private function evaluasiHari($tgl, $absensiHariIni, $cutiHariIni, $lupaHariIni, $sakitHariIni): array
     {
         $lupaApproved = $this->isLupaApproved($lupaHariIni);
@@ -145,9 +230,6 @@ class RekapabsensiController extends Controller
         ];
     }
 
-    /**
-     * Hitung statistik dari hasil evaluasi.
-     */
     private function hitungStatistik($tanggal, $absensi, $cuti, $lupaAbsen, $suratSakit, $perUser = false, $userId = null): array
     {
         $stat = [
@@ -208,256 +290,224 @@ class RekapabsensiController extends Controller
 
 
     public function index(Request $request)
-{
-    $bulan = (int) ($request->bulan ?? now()->month);
-    $tahun = (int) ($request->tahun ?? now()->year);
-
-    // ⬇️ TAMBAHAN: role aktif
-    $role = $request->get('role', 'ppnpn');
-    if (!in_array($role, ['ppnpn', 'magang'], true)) {
-        $role = 'ppnpn';
-    }
-
-    $tanggalAwal  = Carbon::create($tahun, $bulan, 1)->startOfMonth();
-    $tanggalAkhir = Carbon::create($tahun, $bulan, 1)->endOfMonth();
-
-    $tanggal = [];
-    $hari = $tanggalAwal->copy();
-    while ($hari->lte($tanggalAkhir)) {
-        $tanggal[] = $hari->copy();
-        $hari->addDay();
-    }
-
-    // ⬇️ GANTI role jadi dinamis
-    $ppnpn = User::where('role', $role)
-        ->where('status', 'aktif')
-        ->orderBy('name')
-        ->get();
-
-    $absensiData = Absensi::whereBetween('tanggal', [
-            $tanggalAwal->format('Y-m-d'),
-            $tanggalAkhir->format('Y-m-d'),
-        ])
-        ->whereHas('user', function ($q) use ($role) {  // ⬅️ role dinamis
-            $q->where('role', $role)->where('status', 'aktif');
-        })
-        ->get();
-
-    [$absensi, $absensiHadir] = $this->susunAbsensi($absensiData, true);
-
-    // CUTI (cuma untuk PPNPN)
-    $cutiData = collect();
-    $cuti = [];
-    if ($role === 'ppnpn') {
-        $cutiData = Pengajuancuti::whereDate('tanggal_mulai', '<=', $tanggalAkhir)
-            ->whereDate('tanggal_selesai', '>=', $tanggalAwal)
-            ->whereHas('user', function ($q) {
-                $q->where('role', 'ppnpn')->where('status', 'aktif');
-            })
-            ->get();
-
-        foreach ($cutiData as $item) {
-            $mulai   = Carbon::parse($item->tanggal_mulai);
-            $selesai = Carbon::parse($item->tanggal_selesai);
-            while ($mulai->lte($selesai)) {
-                if (!$mulai->isWeekend() && $mulai->between($tanggalAwal, $tanggalAkhir)) {
-                    $cuti[$item->user_id][$mulai->format('Y-m-d')] = $item;
-                }
-                $mulai->addDay();
-            }
-        }
-    }
-
-    // LUPA ABSEN
-    $lupaData = Pengajuanlupaabsen::whereBetween('tanggal', [
-            $tanggalAwal->format('Y-m-d'),
-            $tanggalAkhir->format('Y-m-d'),
-        ])
-        ->whereHas('user', function ($q) use ($role) {  // ⬅️ role dinamis
-            $q->where('role', $role)->where('status', 'aktif');
-        })
-        ->get();
-
-    $lupaAbsen = [];
-    foreach ($lupaData as $item) {
-        $lupaAbsen[$item->user_id][Carbon::parse($item->tanggal)->format('Y-m-d')] = $item;
-    }
-
-    // SURAT SAKIT
-    $sakitData = Pengajuansurat::whereBetween('tanggal', [
-            $tanggalAwal->format('Y-m-d'),
-            $tanggalAkhir->format('Y-m-d'),
-        ])
-        ->whereHas('user', function ($q) use ($role) {  // ⬅️ role dinamis
-            $q->where('role', $role)->where('status', 'aktif');
-        })
-        ->where(function ($q) {
-            $q->whereRaw('LOWER(COALESCE(jenis_surat, "")) LIKE ?', ['%sakit%'])
-              ->orWhereRaw('LOWER(COALESCE(keperluan, "")) LIKE ?', ['%sakit%'])
-              ->orWhere(function ($sub) {
-                  $sub->whereRaw('LOWER(COALESCE(jenis_surat, "")) = ?', ['surat_keterangan'])
-                      ->whereRaw('LOWER(COALESCE(keperluan, "")) LIKE ?', ['%berobat%']);
-              });
-        })
-        ->get();
-
-    $suratSakit = [];
-    foreach ($sakitData as $item) {
-        $suratSakit[$item->user_id][Carbon::parse($item->tanggal)->format('Y-m-d')] = $item;
-    }
-
-    // ⬇️ TAMBAHAN: counter untuk badge di tab
-    $countPpnpn = User::where('role', 'ppnpn')->where('status', 'aktif')->count();
-    $countMagang = User::where('role', 'magang')->where('status', 'aktif')->count();
-
-    return view('rekapabsensi.index', compact(
-        'bulan', 'tahun', 'tanggalAwal', 'tanggalAkhir', 'tanggal',
-        'ppnpn', 'role',
-        'absensi', 'absensiHadir',
-        'cuti', 'lupaAbsen', 'suratSakit',
-        'countPpnpn', 'countMagang'  // ⬅️ untuk badge tab
-    ));
-}
-
-
-    /* =========================================================
-       EXPORT EXCEL ADMIN
-       ========================================================= */
-        public function exportExcel(Request $request)
     {
         $bulan = (int) ($request->bulan ?? now()->month);
         $tahun = (int) ($request->tahun ?? now()->year);
 
-        // TAMBAHAN
+        $role = $request->get('role', 'ppnpn');
+        if (!in_array($role, ['ppnpn', 'magang'], true)) {
+            $role = 'ppnpn';
+        }
+
+        $tanggalAwal  = Carbon::create($tahun, $bulan, 1)->startOfMonth();
+        $tanggalAkhir = Carbon::create($tahun, $bulan, 1)->endOfMonth();
+
+        $tanggal = [];
+        $hari = $tanggalAwal->copy();
+        while ($hari->lte($tanggalAkhir)) {
+            $tanggal[] = $hari->copy();
+            $hari->addDay();
+        }
+
+        $ppnpn = User::where('role', $role)
+            ->where('status', 'aktif')
+            ->orderBy('name')
+            ->get();
+
+        $absensiData = Absensi::whereBetween('tanggal', [
+                $tanggalAwal->format('Y-m-d'),
+                $tanggalAkhir->format('Y-m-d'),
+            ])
+            ->whereHas('user', function ($q) use ($role) {
+                $q->where('role', $role)->where('status', 'aktif');
+            })
+            ->get();
+
+        [$absensi, $absensiHadir] = $this->susunAbsensi($absensiData, true);
+
+        // CUTI
+        $cuti = [];
+        if ($role === 'ppnpn') {
+            $cutiData = Pengajuancuti::whereDate('tanggal_mulai', '<=', $tanggalAkhir)
+                ->whereDate('tanggal_selesai', '>=', $tanggalAwal)
+                ->whereHas('user', function ($q) {
+                    $q->where('role', 'ppnpn')->where('status', 'aktif');
+                })
+                ->get();
+
+            $cuti = $this->susunCutiPerUser($cutiData, $tanggalAwal, $tanggalAkhir);
+        }
+
+        // LUPA ABSEN
+        $lupaData = Pengajuanlupaabsen::whereBetween('tanggal', [
+                $tanggalAwal->format('Y-m-d'),
+                $tanggalAkhir->format('Y-m-d'),
+            ])
+            ->whereHas('user', function ($q) use ($role) {
+                $q->where('role', $role)->where('status', 'aktif');
+            })
+            ->get();
+
+        $lupaAbsen = [];
+        foreach ($lupaData as $item) {
+            $lupaAbsen[$item->user_id][Carbon::parse($item->tanggal)->format('Y-m-d')] = $item;
+        }
+
+        // SURAT SAKIT
+        $sakitData = Pengajuansurat::whereBetween('tanggal', [
+                $tanggalAwal->format('Y-m-d'),
+                $tanggalAkhir->format('Y-m-d'),
+            ])
+            ->whereHas('user', function ($q) use ($role) {
+                $q->where('role', $role)->where('status', 'aktif');
+            })
+            ->where(function ($q) {
+                $q->whereRaw('LOWER(COALESCE(jenis_surat, "")) LIKE ?', ['%sakit%'])
+                  ->orWhereRaw('LOWER(COALESCE(keperluan, "")) LIKE ?', ['%sakit%'])
+                  ->orWhere(function ($sub) {
+                      $sub->whereRaw('LOWER(COALESCE(jenis_surat, "")) = ?', ['surat_keterangan'])
+                          ->whereRaw('LOWER(COALESCE(keperluan, "")) LIKE ?', ['%berobat%']);
+                  });
+            })
+            ->get();
+
+        $suratSakit = [];
+        foreach ($sakitData as $item) {
+            $suratSakit[$item->user_id][Carbon::parse($item->tanggal)->format('Y-m-d')] = $item;
+        }
+
+        $countPpnpn = User::where('role', 'ppnpn')->where('status', 'aktif')->count();
+        $countMagang = User::where('role', 'magang')->where('status', 'aktif')->count();
+
+        return view('rekapabsensi.index', compact(
+            'bulan', 'tahun', 'tanggalAwal', 'tanggalAkhir', 'tanggal',
+            'ppnpn', 'role',
+            'absensi', 'absensiHadir',
+            'cuti', 'lupaAbsen', 'suratSakit',
+            'countPpnpn', 'countMagang'
+        ));
+    }
+
+
+    public function exportExcel(Request $request)
+    {
+        $bulan = (int) ($request->bulan ?? now()->month);
+        $tahun = (int) ($request->tahun ?? now()->year);
+
         $role = $request->get('role', 'ppnpn');
         if (!in_array($role, ['ppnpn', 'magang'], true)) {
             $role = 'ppnpn';
         }
 
         return Excel::download(
-            new RekapabsensiExport($bulan, $tahun, $role),  // ⬅️ kirim role ke Export
+            new RekapabsensiExport($bulan, $tahun, $role),
             'rekap-absensi-' . $role . '-' . $tahun . '-' . str_pad($bulan, 2, '0', STR_PAD_LEFT) . '.xlsx'
         );
     }
 
-    /* =========================================================
-       EXPORT PDF ADMIN
-       ========================================================= */
-            public function exportPdf(Request $request)
-        {
-            $bulan = (int) ($request->bulan ?? now()->month);
-            $tahun = (int) ($request->tahun ?? now()->year);
 
-            // ⬇️ TAMBAHAN
-            $role = $request->get('role', 'ppnpn');
-            if (!in_array($role, ['ppnpn', 'magang'], true)) {
-                $role = 'ppnpn';
-            }
+    public function exportPdf(Request $request)
+    {
+        $bulan = (int) ($request->bulan ?? now()->month);
+        $tahun = (int) ($request->tahun ?? now()->year);
 
-            $tanggalAwal  = Carbon::create($tahun, $bulan, 1)->startOfMonth();
-            $tanggalAkhir = Carbon::create($tahun, $bulan, 1)->endOfMonth();
-
-            $tanggal = [];
-            $hari = $tanggalAwal->copy();
-            while ($hari->lte($tanggalAkhir)) {
-                $tanggal[] = $hari->copy();
-                $hari->addDay();
-            }
-
-            // role dinamis
-            $ppnpn = User::where('role', $role)
-                ->where('status', 'aktif')
-                ->orderBy('name')
-                ->get();
-
-            $absensiData = Absensi::whereBetween('tanggal', [
-                    $tanggalAwal->format('Y-m-d'),
-                    $tanggalAkhir->format('Y-m-d'),
-                ])
-                ->whereHas('user', function ($q) use ($role) {
-                    $q->where('role', $role)->where('status', 'aktif');
-                })
-                ->get();
-
-            [$absensi, $absensiHadir] = $this->susunAbsensi($absensiData, true);
-
-            // CUTI (cuma PPNPN)
-            $cuti = [];
-            if ($role === 'ppnpn') {
-                $cutiData = Pengajuancuti::whereDate('tanggal_mulai', '<=', $tanggalAkhir)
-                    ->whereDate('tanggal_selesai', '>=', $tanggalAwal)
-                    ->whereHas('user', function ($q) {
-                        $q->where('role', 'ppnpn')->where('status', 'aktif');
-                    })
-                    ->get();
-
-                foreach ($cutiData as $item) {
-                    $mulai = Carbon::parse($item->tanggal_mulai);
-                    $selesai = Carbon::parse($item->tanggal_selesai);
-                    while ($mulai->lte($selesai)) {
-                        if (!$mulai->isWeekend() && $mulai->between($tanggalAwal, $tanggalAkhir)) {
-                            $cuti[$item->user_id][$mulai->format('Y-m-d')] = $item;
-                        }
-                        $mulai->addDay();
-                    }
-                }
-            }
-
-            // LUPA ABSEN
-            $lupaData = Pengajuanlupaabsen::whereBetween('tanggal', [
-                    $tanggalAwal->format('Y-m-d'),
-                    $tanggalAkhir->format('Y-m-d'),
-                ])
-                ->whereHas('user', function ($q) use ($role) {
-                    $q->where('role', $role)->where('status', 'aktif');
-                })
-                ->get();
-
-            $lupaAbsen = [];
-            foreach ($lupaData as $item) {
-                $lupaAbsen[$item->user_id][Carbon::parse($item->tanggal)->format('Y-m-d')] = $item;
-            }
-
-            // SURAT SAKIT
-            $sakitData = Pengajuansurat::whereBetween('tanggal', [
-                    $tanggalAwal->format('Y-m-d'),
-                    $tanggalAkhir->format('Y-m-d'),
-                ])
-                ->whereHas('user', function ($q) use ($role) {
-                    $q->where('role', $role)->where('status', 'aktif');
-                })
-                ->where(function ($q) {
-                    $q->whereRaw('LOWER(COALESCE(jenis_surat, "")) LIKE ?', ['%sakit%'])
-                    ->orWhereRaw('LOWER(COALESCE(keperluan, "")) LIKE ?', ['%sakit%'])
-                    ->orWhere(function ($sub) {
-                        $sub->whereRaw('LOWER(COALESCE(jenis_surat, "")) = ?', ['surat_keterangan'])
-                            ->whereRaw('LOWER(COALESCE(keperluan, "")) LIKE ?', ['%berobat%']);
-                    });
-                })
-                ->get();
-
-            $suratSakit = [];
-            foreach ($sakitData as $item) {
-                $suratSakit[$item->user_id][Carbon::parse($item->tanggal)->format('Y-m-d')] = $item;
-            }
-
-            $pdf = Pdf::loadView('rekapabsensi.pdf', compact(
-                'bulan', 'tahun', 'tanggalAwal', 'tanggalAkhir', 'tanggal',
-                'ppnpn', 'role',
-                'absensi', 'absensiHadir',
-                'cuti', 'lupaAbsen', 'suratSakit'
-            ));
-
-            $pdf->setPaper('a4', 'landscape');
-
-            return $pdf->download(
-                'rekap-absensi-' . $role . '-' . $tahun . '-' . str_pad($bulan, 2, '0', STR_PAD_LEFT) . '.pdf'
-            );
+        $role = $request->get('role', 'ppnpn');
+        if (!in_array($role, ['ppnpn', 'magang'], true)) {
+            $role = 'ppnpn';
         }
 
-    /* =========================================================
-       REKAP SAYA (individu)
-       ========================================================= */
+        $tanggalAwal  = Carbon::create($tahun, $bulan, 1)->startOfMonth();
+        $tanggalAkhir = Carbon::create($tahun, $bulan, 1)->endOfMonth();
+
+        $tanggal = [];
+        $hari = $tanggalAwal->copy();
+        while ($hari->lte($tanggalAkhir)) {
+            $tanggal[] = $hari->copy();
+            $hari->addDay();
+        }
+
+        $ppnpn = User::where('role', $role)
+            ->where('status', 'aktif')
+            ->orderBy('name')
+            ->get();
+
+        $absensiData = Absensi::whereBetween('tanggal', [
+                $tanggalAwal->format('Y-m-d'),
+                $tanggalAkhir->format('Y-m-d'),
+            ])
+            ->whereHas('user', function ($q) use ($role) {
+                $q->where('role', $role)->where('status', 'aktif');
+            })
+            ->get();
+
+        [$absensi, $absensiHadir] = $this->susunAbsensi($absensiData, true);
+
+        // CUTI — pakai helper yang sama
+        $cuti = [];
+        if ($role === 'ppnpn') {
+            $cutiData = Pengajuancuti::whereDate('tanggal_mulai', '<=', $tanggalAkhir)
+                ->whereDate('tanggal_selesai', '>=', $tanggalAwal)
+                ->whereHas('user', function ($q) {
+                    $q->where('role', 'ppnpn')->where('status', 'aktif');
+                })
+                ->get();
+
+            $cuti = $this->susunCutiPerUser($cutiData, $tanggalAwal, $tanggalAkhir);
+        }
+
+        // LUPA ABSEN
+        $lupaData = Pengajuanlupaabsen::whereBetween('tanggal', [
+                $tanggalAwal->format('Y-m-d'),
+                $tanggalAkhir->format('Y-m-d'),
+            ])
+            ->whereHas('user', function ($q) use ($role) {
+                $q->where('role', $role)->where('status', 'aktif');
+            })
+            ->get();
+
+        $lupaAbsen = [];
+        foreach ($lupaData as $item) {
+            $lupaAbsen[$item->user_id][Carbon::parse($item->tanggal)->format('Y-m-d')] = $item;
+        }
+
+        // SURAT SAKIT
+        $sakitData = Pengajuansurat::whereBetween('tanggal', [
+                $tanggalAwal->format('Y-m-d'),
+                $tanggalAkhir->format('Y-m-d'),
+            ])
+            ->whereHas('user', function ($q) use ($role) {
+                $q->where('role', $role)->where('status', 'aktif');
+            })
+            ->where(function ($q) {
+                $q->whereRaw('LOWER(COALESCE(jenis_surat, "")) LIKE ?', ['%sakit%'])
+                ->orWhereRaw('LOWER(COALESCE(keperluan, "")) LIKE ?', ['%sakit%'])
+                ->orWhere(function ($sub) {
+                    $sub->whereRaw('LOWER(COALESCE(jenis_surat, "")) = ?', ['surat_keterangan'])
+                        ->whereRaw('LOWER(COALESCE(keperluan, "")) LIKE ?', ['%berobat%']);
+                });
+            })
+            ->get();
+
+        $suratSakit = [];
+        foreach ($sakitData as $item) {
+            $suratSakit[$item->user_id][Carbon::parse($item->tanggal)->format('Y-m-d')] = $item;
+        }
+
+        $pdf = Pdf::loadView('rekapabsensi.pdf', compact(
+            'bulan', 'tahun', 'tanggalAwal', 'tanggalAkhir', 'tanggal',
+            'ppnpn', 'role',
+            'absensi', 'absensiHadir',
+            'cuti', 'lupaAbsen', 'suratSakit'
+        ));
+
+        $pdf->setPaper('a4', 'landscape');
+
+        return $pdf->download(
+            'rekap-absensi-' . $role . '-' . $tahun . '-' . str_pad($bulan, 2, '0', STR_PAD_LEFT) . '.pdf'
+        );
+    }
+
+
     public function rekapSaya(Request $request)
     {
         $user  = auth()->user();
@@ -484,23 +534,13 @@ class RekapabsensiController extends Controller
 
         [$absensi, $absensiHadir] = $this->susunAbsensi($absensiData, false);
 
-        // CUTI
+        // CUTI — pakai helper yang sama
         $cutiData = Pengajuancuti::where('user_id', $user->id)
             ->whereDate('tanggal_mulai', '<=', $tanggalAkhir)
             ->whereDate('tanggal_selesai', '>=', $tanggalAwal)
             ->get();
 
-        $cuti = [];
-        foreach ($cutiData as $item) {
-            $mulai = Carbon::parse($item->tanggal_mulai);
-            $selesai = Carbon::parse($item->tanggal_selesai);
-            while ($mulai->lte($selesai)) {
-                if (!$mulai->isWeekend() && $mulai->between($tanggalAwal, $tanggalAkhir)) {
-                    $cuti[$mulai->format('Y-m-d')] = $item;
-                }
-                $mulai->addDay();
-            }
-        }
+        $cuti = $this->susunCutiFlat($cutiData, $tanggalAwal, $tanggalAkhir);
 
         // LUPA ABSEN
         $lupaData = Pengajuanlupaabsen::where('user_id', $user->id)
@@ -548,16 +588,13 @@ class RekapabsensiController extends Controller
             $lembur[Carbon::parse($item->tanggal)->format('Y-m-d')] = $item;
         }
 
-        // =====================================================
-        // HITUNG STATISTIK — pakai helper yang sama
-        // =====================================================
         $stat = $this->hitungStatistik(
             $tanggal,
             $absensi,
             $cuti,
             $lupaAbsen,
             $suratSakit,
-            false  // perUser = false
+            false
         );
 
         $jumlahHadir             = $stat['hadir'];
@@ -568,7 +605,6 @@ class RekapabsensiController extends Controller
         $jumlahPending           = $stat['pending'];
         $jumlahLembur            = $lemburData->count();
 
-        // Total hari kerja
         $totalHariKerja = 0;
         foreach ($tanggal as $hari) {
             if (!$hari->isWeekend()) {
@@ -587,9 +623,6 @@ class RekapabsensiController extends Controller
     }
 
 
-    /* =========================================================
-       EXPORT EXCEL REKAP SAYA
-       ========================================================= */
     public function exportExcelSaya(Request $request)
     {
         $bulan = (int) ($request->bulan ?? now()->month);
@@ -602,9 +635,6 @@ class RekapabsensiController extends Controller
     }
 
 
-    /* =========================================================
-       EXPORT PDF REKAP SAYA
-       ========================================================= */
     public function exportPdfSaya(Request $request)
     {
         $user  = auth()->user();
@@ -631,23 +661,13 @@ class RekapabsensiController extends Controller
 
         [$absensi, $absensiHadir] = $this->susunAbsensi($absensiData, false);
 
-        // CUTI
+        // CUTI — pakai helper yang sama
         $cutiData = Pengajuancuti::where('user_id', $user->id)
             ->whereDate('tanggal_mulai', '<=', $tanggalAkhir)
             ->whereDate('tanggal_selesai', '>=', $tanggalAwal)
             ->get();
 
-        $cuti = [];
-        foreach ($cutiData as $item) {
-            $mulai   = Carbon::parse($item->tanggal_mulai);
-            $selesai = Carbon::parse($item->tanggal_selesai);
-            while ($mulai->lte($selesai)) {
-                if (!$mulai->isWeekend() && $mulai->between($tanggalAwal, $tanggalAkhir)) {
-                    $cuti[$mulai->format('Y-m-d')] = $item;
-                }
-                $mulai->addDay();
-            }
-        }
+        $cuti = $this->susunCutiFlat($cutiData, $tanggalAwal, $tanggalAkhir);
 
         // LUPA ABSEN
         $lupaData = Pengajuanlupaabsen::where('user_id', $user->id)
@@ -681,9 +701,6 @@ class RekapabsensiController extends Controller
             $suratSakit[Carbon::parse($item->tanggal)->format('Y-m-d')] = $item;
         }
 
-        // =====================================================
-        // HITUNG STATISTIK — sama persis dengan rekapSaya
-        // =====================================================
         $stat = $this->hitungStatistik(
             $tanggal,
             $absensi,
