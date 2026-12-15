@@ -22,7 +22,7 @@ SIKAT adalah aplikasi berbasis web yang dirancang untuk mendigitalisasi proses a
 | Library | Maatwebsite/Excel, Barryvdh/DomPDF, Carbon |
 
 ## 🚀 Instalasi (Local Development)
-1. Clone repositori: `git clone https://github.com/username/sikat.git`
+1. Clone repositori: `git clone https://github.com/username/SIKAT.git`
 2. Masuk ke folder: `cd sikat`
 3. Install dependensi: `composer install && npm install`
 4. Salin konfigurasi: `cp .env.example .env`
