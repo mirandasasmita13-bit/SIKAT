@@ -7,6 +7,7 @@ SIKAT adalah aplikasi berbasis web untuk mendigitalisasi absensi, pengajuan admi
 
 | Dokumen | Untuk Siapa |
 | :--- | :--- |
+| [Cara Start SIKAT](./docs/tutorial-start-server.md) | ADMIN |
 | [Panduan PPNPN](./docs/panduan-ppnpn.md) | Pegawai PPNPN |
 | [Panduan Admin](./docs/panduan-admin.md) | Admin / Subbagian Umum |
 | [Panduan Pegawai](./docs/panduan-pegawai.md) | Pegawai (SICT) |
