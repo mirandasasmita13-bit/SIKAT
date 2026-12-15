@@ -31,10 +31,3 @@ SIKAT adalah aplikasi berbasis web yang dirancang untuk mendigitalisasi proses a
 7. Migrasi & isi data awal: `php artisan migrate --seed`
 8. Build aset: `npm run build` (atau `npm run dev` untuk lokal)
 9. Jalankan server: `php artisan serve`
-
-## 🔐 Akun Default (Seeder)
-- **Admin:** `admin` / `admin2525`
-- **Pegawai:** `pegawai` / `pegawai123`
-> ⚠️ Segera ubah password setelah login pertama kali.
-
-## 📁 Struktur Folder Utama
