@@ -1,33 +1,30 @@
 # SIKAT — Sistem Informasi Kehadiran Terintegrasi
 **KPPN Takengon — Kementerian Keuangan Republik Indonesia**
 
-SIKAT adalah aplikasi berbasis web yang dirancang untuk mendigitalisasi proses absensi, pengajuan administrasi (cuti, lembur, surat, lupa absen), dan rekapitulasi kehadiran Pegawai Pemerintah Non Pegawai Negeri (PPNPN) di lingkungan KPPN Takengon. Sistem ini dilengkapi validasi lokasi berbasis GPS dan bukti foto ber-*watermark* untuk mencegah manipulasi kehadiran.
+SIKAT adalah aplikasi berbasis web untuk mendigitalisasi absensi, pengajuan administrasi, dan rekapitulasi kehadiran Pegawai Pemerintah Non Pegawai Negeri (PPNPN) di KPPN Takengon.
+
+## 📚 Daftar Dokumentasi
+
+| Dokumen | Untuk Siapa |
+| :--- | :--- |
+| [Panduan PPNPN](./docs/panduan-ppnpn.md) | Pegawai PPNPN |
+| [Panduan Admin](./docs/panduan-admin.md) | Admin / Subbagian Umum |
+| [Panduan Pegawai](./docs/panduan-pegawai.md) | Pegawai (SICT) |
+| [Panduan Magang](./docs/panduan-magang.md) | Magang / PKL |
+| [Panduan Developer](./docs/panduan-developer.md) | Pengembang Sistem |
 
 ## ✨ Fitur Utama
-- **Multi-Role Access Control** — 4 peran: Admin, PPNPN, Pegawai, Magang.
-- **Validasi GPS (Haversine)** — Absensi hanya dapat dilakukan dalam radius 200 meter dari kantor.
-- **Watermark Foto (Canvas API)** — Foto absensi otomatis diberi stempel nama, tanggal, jam, alamat, koordinat, dan jarak.
-- **Manajemen Shift** — Mendukung Shift Pagi dan Shift Malam dengan pencegahan duplikasi.
-- **Sistem Approval Terpusat** — Persetujuan digital untuk Lembur dan Lupa Absen oleh Admin.
-- **Cuti Tambahan (SICT)** — Penomoran otomatis dan manajemen kuota 12 hari khusus Pegawai.
-- **Rekapitulasi Otomatis** — Tampilan matriks kehadiran dan ekspor ke Excel/PDF.
-- **Fitur Khusus Satpam** — Checklist "Jaga Pos" saat absen masuk.
+- Absensi berbasis GPS (radius 200 meter)
+- Foto ber-watermark otomatis
+- Multi-role: Admin, PPNPN, Pegawai, Magang
+- Sistem approval lembur & lupa absen
+- Cuti Tambahan (SICT) khusus pegawai
+- Rekap otomatis (Excel & PDF)
 
-## 🛠️ Tech Stack
-| Komponen | Teknologi |
-| :--- | :--- |
-| Backend | Laravel 11 (PHP 8.3) |
-| Database | MySQL |
-| Frontend | Blade Templating, Tailwind CSS, Vanilla JS |
-| Library | Maatwebsite/Excel, Barryvdh/DomPDF, Carbon |
+## 🛠️ Teknologi
+- Laravel 13 (PHP 8.3)
+- MySQL
+- Tailwind CSS & Blade Templating
 
-## 🚀 Instalasi (Local Development)
-1. Clone repositori: `git clone https://github.com/username/SIKAT.git`
-2. Masuk ke folder: `cd sikat`
-3. Install dependensi: `composer install && npm install`
-4. Salin konfigurasi: `cp .env.example .env`
-5. Atur koneksi database di file `.env`
-6. Generate key: `php artisan key:generate`
-7. Migrasi & isi data awal: `php artisan migrate --seed`
-8. Build aset: `npm run build` (atau `npm run dev` untuk lokal)
-9. Jalankan server: `php artisan serve`
+## 🔐 Kredensial
+Akun dibuat oleh Admin melalui menu **Data User**. Hubungi Admin untuk mendapatkan username dan password.
