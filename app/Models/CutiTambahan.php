@@ -10,7 +10,6 @@ class CutiTambahan extends Model
 
     protected $fillable = [
         'user_id',
-        'nomor_sict',
         'tanggal_pengajuan',
         'tanggal_mulai',
         'tanggal_selesai',

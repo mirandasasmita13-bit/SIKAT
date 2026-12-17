@@ -81,7 +81,7 @@
                 </div>
 
                 <div>
-                    <label class="mb-2 block text-sm font-semibold text-slate-700">Keterangan (Opsional)</label>
+                    <label class="mb-2 block text-sm font-semibold text-slate-700">Keterangan</label>
                     <textarea name="keterangan" rows="3" class="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none focus:border-purple-500 focus:ring-2 focus:ring-purple-100">{{ old('keterangan') }}</textarea>
                 </div>
 

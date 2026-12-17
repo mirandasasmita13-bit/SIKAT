@@ -69,7 +69,6 @@ class CutiTambahanController extends Controller
 
             CutiTambahan::create([
                 'user_id'           => $user->id,
-                'nomor_sict'        => '-', // Kita isi '-' aja biar database nggak error
                 'tanggal_pengajuan' => now()->format('Y-m-d'),
                 'tanggal_mulai'     => $request->tanggal_mulai,
                 'tanggal_selesai'   => $request->tanggal_selesai,
